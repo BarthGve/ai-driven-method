@@ -37,7 +37,7 @@
 
 | Rang | Évolution | Stories | Effort | Pourquoi à ce rang |
 |---|---|---|---|---|
-| 1 | E1 Portes côté serveur | s01, s02, s03 | 2,5 j | Aujourd'hui aucune porte ne tourne sur GitHub : `dm-init` coupe Actions, les hooks sont optionnels et contournables, la revue n'est pas liée au contenu livré. Tout le reste en dépend |
+| 1 | E1 Portes côté serveur | s01, s02, s03 | 2,5 j | Aujourd'hui aucune porte ne tourne sur GitHub (Actions coupé pour son coût : s01 la remet avec un budget de minutes) : `dm-init` coupe Actions, les hooks sont optionnels et contournables, la revue n'est pas liée au contenu livré. Tout le reste en dépend |
 | 2 | E2 Boucle de correction bornée | s04 | 1,5 j | Coût faible, plafonne la dépense, prérequis de toute exécution sans surveillance |
 | 3 | E3 Oracle scellé | s05, s06 | 3 j | Empêche l'implementer d'affaiblir un test d'acceptation pour passer. s06 a besoin de s01 |
 | 4 | E4 Portes de sécurité statiques | s07, s08 | 2 j | XSS et paquets inventés sont les failles typiques du code généré. Besoin de s01 |
@@ -47,8 +47,8 @@
 | 8 | E8 Exécution sans surveillance | s13 | 5 j et plus | N'a de sens qu'une fois E1 à E3 et E7 livrés |
 
 Lots parallélisables : s02, s03 et s04 n'ont aucune dépendance entre eux ni avec s01 ; s05 aussi. s07, s08 et
-s09 ne se touchent pas entre eux mais modifient tous le workflow de s01 : les faire après s01, et chacun dans sa
-propre étape du workflow pour éviter les conflits.
+s09 ne se touchent pas entre eux mais modifient tous le workflow de s01 : les faire après s01, chacun dans sa
+propre étape d'un des deux jobs, bornée aux fichiers du diff, pour éviter les conflits et tenir le budget.
 
 Hors périmètre : preuve formelle Kani, petits modèles locaux comme générateurs, fusion automatique vers `main`,
 passage par défaut en `Merge mode: auto`. Le mode `auto` vers `next` reste à décider après E7, catégorie par
@@ -63,44 +63,65 @@ reprendre la conception et les cas de test, pas le code tel quel.
 
 # E1 — Portes côté serveur
 
-## Story s01-ci-gate-workflow — Faire tourner les portes sur GitHub, en contrôle obligatoire
-**En tant que** mainteneur **je veux** qu'une PR vers `next` ou `main` soit refusée par GitHub tant que les tests
-et les portes driven ne sont pas verts **afin qu'**aucun `--no-verify`, hook non installé ou agent pressé ne
-fasse entrer dans `next` un ticket sans revue passée.
+## Story s01-ci-gate-workflow — Faire tourner les portes sur GitHub, sans brûler de minutes
+**En tant que** mainteneur **je veux** qu'une PR vers `next` ou `main` soit refusée par GitHub tant que les portes
+driven et les tests ne sont pas verts **afin qu'**aucun `--no-verify`, hook non installé ou agent pressé ne fasse
+entrer dans `next` un ticket sans revue passée, pour un coût d'Actions de quelques minutes par ticket.
 
 ### Complexité
-4. Risque : revient sur une décision assumée (commit `6d0799b`, 8 octobre 2026 : « run dm-gate checks locally,
-disable GitHub Actions »), probablement pour les minutes d'Actions des dépôts privés. Le choix « par défaut ou en
-option » est au mainteneur, avant le plan.
+3. Risque : le coût. Actions avait été coupé le 8 octobre 2026 (commit `6d0799b`) parce que la CI coûtait trop
+cher en minutes. Cette story remet une porte serveur avec un budget explicite, pas une CI complète.
+
+### Budget de minutes (contrainte de conception)
+- Déclenchement **uniquement** sur `pull_request` vers `next` et `main` (types `opened`, `synchronize`,
+  `reopened`), jamais sur `push` ni sur les branches `feature/**`. Un ticket = une PR = 1 à 3 exécutions.
+- `concurrency` par PR avec `cancel-in-progress: true` : un nouveau push annule l'exécution en cours.
+- Un seul fichier, deux jobs au plus, aucune matrice, `ubuntu-latest`, `timeout-minutes` court sur chaque job
+  (valeurs fixées dans le plan, de l'ordre de 2 et 10 minutes).
+- Job **gate** : bash et git seuls, aucune installation de dépendance (de l'ordre de 30 secondes). Il fait foi
+  pour la revue, le plan, la doc produit, la release et les secrets.
+- Job **tests** : seulement si la PR touche autre chose que `docs/**` (filtre de chemins dans le job, pas un
+  workflow de plus), cache du gestionnaire de paquets, commande `full` d'`AGENTS.md` et rien d'autre. Pas de
+  couverture, pas de build, pas d'e2e.
+- Les stories qui ajoutent une étape (s06 à s09) l'ajoutent dans un de ces deux jobs, bornée aux fichiers du
+  diff, jamais en workflow séparé.
+- Coût estimé et mesuré dans le plan (minutes par ticket et par mois au rythme actuel), comparé au quota du
+  compte ; `DOC.md` l'affiche.
 
 ### Critères d'acceptation
 - [ ] `/dm-init` pose `.github/workflows/dm-gate.yml` (source `src/workflows/dm-gate.yml`) et ne désactive plus
-      Actions quand la CI est choisie. L'option (`--ci` / `--no-ci`, ou défaut) est tranchée dans le plan et
-      documentée dans `DOC.md` et `/dm-init`.
-- [ ] Le workflow lance, sur toute PR vers `next` ou `main` : la commande `full` lue dans le tableau `## Checks`
-      d'`AGENTS.md`, `dm-gate.sh ship-allowed <story>/<ticket>` et `product_doc_ok` quand la branche source est
-      `feature/<story>/<ticket>`, `release_ok` quand la PR va de `next` vers `main`, et gitleaks sur l'historique.
-      Le palier `ci` (« CI only, never run by an agent ») y trouve enfin sa place.
-- [ ] `/dm-init` déclare ce workflow en contrôle de statut obligatoire sur `next` et `main`
-      (`required_status_checks` non nul) et passe `enforce_admins` à vrai sur les deux branches.
-- [ ] Permissions du workflow au strict nécessaire (`contents: read`, `pull-requests: read` pour gitleaks),
-      actions épinglées par empreinte de commit, aucun secret autre que `GITHUB_TOKEN`.
-- [ ] Refus testé (`tests/gate.test.mjs` ou nouveau test du workflow) : une PR de ticket dont le dernier round dit
-      `Ship allowed: no` fait échouer le job.
-- [ ] `disable_actions` ne supprime plus un `dm-gate.yml` posé par cette version.
+      Actions. `disable_actions` est supprimé, ou réduit à couper les autres workflows si le plan le justifie.
+- [ ] Job **gate**, sur toute PR : refus d'une PR vers `main` qui ne vient pas de `next` ; `dm-gate.sh ship-allowed`
+      et `product_doc_ok` quand la branche source est `feature/<story>/<ticket>` ; docs seules sur une branche de
+      cadrage `feature/<story>` ; `release_ok` de `next` vers `main` ; gitleaks sur les commits de la PR
+      (pas tout l'historique à chaque fois).
+- [ ] Job **tests** : sauté quand la PR ne touche que `docs/**` ; sinon la commande `full` du tableau `## Checks`.
+- [ ] Le workflow respecte chaque point du budget ci-dessus ; un test de contenu (`tests/`) vérifie l'absence de
+      déclencheur `push`, la présence de `concurrency` et de `timeout-minutes` sur chaque job.
+- [ ] `/dm-init` déclare le job **gate** en contrôle de statut obligatoire sur `next` et `main`
+      (`required_status_checks` non nul) et passe `enforce_admins` à vrai sur les deux branches. Le job **tests**
+      est obligatoire sur `next` seulement s'il ne peut pas rester « en attente » quand il est sauté (à vérifier :
+      un job sauté par condition compte comme réussi, un workflow filtré par `paths` reste en attente).
+- [ ] Permissions au strict nécessaire (`contents: read`, `pull-requests: read` pour gitleaks), actions épinglées
+      par empreinte de commit, aucun secret autre que `GITHUB_TOKEN`.
+- [ ] Refus testé : une PR de ticket dont le dernier round dit `Ship allowed: no` fait échouer le job **gate**.
 
 ### Dépendances
 Aucune pour le code ; s02 pour que la porte de ship vérifie le bon contenu.
 
 ### Notes pour l'agent
-- L'ancien workflow (92 lignes) est récupérable : `git show 6d0799b^:src/workflows/dm-gate.yml`. Le relire avant
-  d'en écrire un nouveau.
-- Modèle de CI de sécurité côté Grist : `ateliers-grist/grist-factory`, fichier `src/ci/ci.yml` (gitleaks avec
-  `fetch-depth: 0`, `permissions: contents: read`).
+- Repartir de l'ancien workflow, qui ne lançait déjà que les portes en bash :
+  `git show 6d0799b^:src/workflows/dm-gate.yml`. Le job **tests** est le seul ajout coûteux : c'est lui qu'il faut
+  surveiller.
+- Ne pas réécrire les portes en YAML : le job appelle `dm-gate.sh` (une règle, un endroit). Le pre-push local
+  reste un signal précoce gratuit, la CI fait foi.
+- Modèle gitleaks : `ateliers-grist/grist-factory`, `src/ci/ci.yml`.
 - Fichiers : `src/lib/dm-init.sh` (`disable_actions`, `protect_branch`, `apply_rulesets`), `src/workflows/`,
   `install.sh` (copie du workflow), `src/commands/dm-init.md`, `DOC.md`, `README.md` (section hooks).
-- `/dm-ship` et `/dm-release` attendent déjà les checks (`gh pr checks --watch`, PR #14 et #15) : rien à y changer,
-  sinon vérifier que « no checks reported » ne bloque plus quand la CI existe.
+- `/dm-ship` et `/dm-release` attendent déjà les checks (PR #14 et #15) : vérifier seulement qu'ils attendent le
+  bon nom de job.
+- Pas de sur-ingénierie : pas d'action composite, pas de script de CI à part, pas de cache personnalisé au-delà de
+  celui de `setup-node` ou `setup-python`, pas de configuration par projet du budget.
 
 ## Story s02-review-bound-to-tree — Lier le verdict de revue au contenu exact livré
 **En tant que** mainteneur **je veux** que la porte de ship refuse une revue verte faite sur un autre contenu que
@@ -436,3 +457,6 @@ s01 à s06, s12.
 ### Notes pour l'agent
 - Pistes : `claude -p` en mode non interactif ou Claude Agent SDK dans GitHub Actions, authentifié par clé API
   (secret d'Actions), jamais par un compte claude.ai. Vérifier la documentation à jour avant de planifier.
+- Coût d'Actions : un agent qui code dans un runner consomme des dizaines de minutes par ticket. Défaut à évaluer
+  dans le découpage : exécution sur le poste du mainteneur (ou un runner auto-hébergé), GitHub Actions ne gardant
+  que la porte de s01.
