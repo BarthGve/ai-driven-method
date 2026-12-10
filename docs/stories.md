@@ -33,6 +33,28 @@
   licence), version épinglée, jamais ajoutée au chemin Claude pur bash de `install.sh`.
 - Aucune story ne fusionne automatiquement vers `main`.
 
+## Suivi sur le board (obligatoire pour chaque agent)
+
+Board : [projet n° 26](https://github.com/users/BarthGve/projects/26), une issue par story (#17 à #29). L'agent qui
+porte une story met lui-même le statut à jour, à chaque étape, avec une seule commande :
+
+```bash
+bin/board-status.sh <numéro d'issue> "<statut>"
+```
+
+| Moment | Statut | Qui |
+| --- | --- | --- |
+| Story prête à être prise | `ready` | Le mainteneur, seul. Un agent ne prend jamais une story qui n'est pas `ready` |
+| Branche créée, premier travail commencé | `in progress` | L'agent, avant son premier commit |
+| PR ouverte vers `main`, tests verts | `review` | L'agent, juste après `gh pr create` ; corps de PR avec `Closes #<numéro>` |
+| Corrections demandées en revue | `in progress` | L'agent, puis `review` de nouveau quand la PR est à jour |
+| PR fusionnée | `done` | L'agent, seulement après avoir vérifié `gh pr view <url> --json state --jq .state` = `MERGED` |
+| Bloqué (dépendance non livrée, décision attendue) | reste `in progress` | L'agent écrit un commentaire sur l'issue qui dit ce qui bloque et ce qu'il attend |
+
+Règles : une story à la fois par agent ; jamais de `done` sur la promesse d'une fusion ; jamais de changement de
+statut sur une issue qu'on ne porte pas. Les workflows automatiques du board sont désactivés : sans la commande,
+le board ne bouge pas.
+
 ## Priorisation
 
 | Rang | Évolution | Stories | Effort | Pourquoi à ce rang |
