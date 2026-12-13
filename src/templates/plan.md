@@ -9,6 +9,14 @@ Research: `docs/research/<id>.md` — read it first; this plan does not repeat i
 ## Target story
 <recap + acceptance criteria>
 
+## Oracle
+Acceptance tests that judge the story (they translate its acceptance criteria; not the implementer's unit
+tests), written at /dm-plan before any code, one `- <path>` line per file, relative to the repo root. Validation
+seals them (`oracle: sha256:…` in the frontmatter): changing one afterwards needs a new validation. No oracle →
+delete this section.
+Written by: <maintainer | agent, reviewed by maintainer>
+- `<path/to/acceptance.test>`
+
 ## Tickets (ordered)
 ### t01-<slug>
 - **size:** <XS|S|M|L|XL>
