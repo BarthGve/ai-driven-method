@@ -172,7 +172,7 @@ copy_tooling_claude() {
 permission_rules_json() { grep -v '^#' "$1" | grep -v '^$' | jq -R . | jq -s .; }
 PERMISSION_LISTS="allow:permissions.txt deny:permissions-deny.txt"
 install_permissions() {
-  local settings="$1/settings.json" rules tmp pair key file
+  local settings="$1/settings.json" added="$1/.dm-permissions" rules tmp pair key file
   [ "$PERMS" = 1 ] && [ -f "$SRC/permissions.txt" ] || return 0
   if ! command -v jq >/dev/null 2>&1; then
     for pair in $PERMISSION_LISTS; do
@@ -188,6 +188,8 @@ install_permissions() {
     key="${pair%%:*}"; file="$SRC/${pair#*:}"
     [ -f "$file" ] || continue
     rules="$(permission_rules_json "$file")"; tmp="$(mktemp)"
+    # Only the rules driven adds are recorded: uninstall never takes away one the user already had.
+    jq -r --arg k "$key" --argjson r "$rules" '($r - (.permissions[$k] // []))[] | "\($k)\t\(.)"' "$settings" >> "$added" 2>/dev/null || :
     if jq --arg k "$key" --argjson r "$rules" '.permissions[$k] = ((.permissions[$k] // []) + $r | unique)' "$settings" > "$tmp"; then
       mv "$tmp" "$settings"
     else
@@ -196,18 +198,25 @@ install_permissions() {
   done
 }
 remove_permissions() {
-  local settings="$1/settings.json" rules tmp pair key file
+  local settings="$1/settings.json" added="$1/.dm-permissions" rules tmp pair key
   [ -f "$settings" ] && command -v jq >/dev/null 2>&1 || return 0
   for pair in $PERMISSION_LISTS; do
-    key="${pair%%:*}"; file="$SRC/${pair#*:}"
-    [ -f "$file" ] || continue
-    rules="$(permission_rules_json "$file")"; tmp="$(mktemp)"
+    key="${pair%%:*}"
+    if [ -f "$added" ]; then
+      rules="$(awk -F '\t' -v k="$key" '$1 == k { print $2 }' "$added" | jq -R . | jq -s .)"
+    elif [ "$key" = allow ] && [ -f "$SRC/permissions.txt" ]; then
+      rules="$(permission_rules_json "$SRC/permissions.txt")" # install older than the record: allow rules only
+    else
+      continue
+    fi
+    tmp="$(mktemp)"
     if jq --arg k "$key" --argjson r "$rules" 'if .permissions[$k] then .permissions[$k] -= $r else . end' "$settings" > "$tmp"; then
       mv "$tmp" "$settings"
     else
       rm -f "$tmp"
     fi
   done
+  rm -f "$added"
 }
 
 # Codex : transforme via le build Node → .codex/skills.

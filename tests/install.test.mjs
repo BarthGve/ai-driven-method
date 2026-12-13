@@ -103,7 +103,7 @@ test("the installer stamps a semver, not a git sha", () => {
 test("install merges permission rules into settings.json, uninstall removes only those", () => {
   const d = project();
   mkdirSync(join(d, ".claude"), { recursive: true });
-  writeFileSync(join(d, ".claude/settings.json"), JSON.stringify({ permissions: { allow: ["Bash(git:*)"], deny: ["Bash(rm -rf /)"] }, theme: "x" }));
+  writeFileSync(join(d, ".claude/settings.json"), JSON.stringify({ permissions: { allow: ["Bash(git:*)"], deny: ["Bash(rm -rf /)", "Read(.env)"] }, theme: "x" }));
   run(d, ["--target", "claude"]);
   assert.deepEqual(JSON.parse(readFileSync(join(d, ".claude/settings.json"), "utf8")).permissions.allow, ["Bash(git:*)"]); // opt-in
   run(d, ["--target", "claude", "--permissions"]);
@@ -120,7 +120,7 @@ test("install merges permission rules into settings.json, uninstall removes only
   run(d, ["uninstall", "--target", "claude"]);
   const after = JSON.parse(readFileSync(join(d, ".claude/settings.json"), "utf8"));
   assert.deepEqual(after.permissions.allow, ["Bash(git:*)"]);
-  assert.deepEqual(after.permissions.deny, ["Bash(rm -rf /)"]);
+  assert.deepEqual(after.permissions.deny, ["Bash(rm -rf /)", "Read(.env)"], "a deny rule the user had before install is kept");
 });
 
 test("deny rules never block --force-with-lease nor a normal push or commit", () => {
