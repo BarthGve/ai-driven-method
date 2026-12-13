@@ -34,8 +34,14 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
+          # Branch names are only trusted inside this repo: a fork's branch called `next` is not next.
+          if [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::PR from another repository ($HEAD_REPO): driven gates only accept branches of $GITHUB_REPOSITORY"
+            exit 1
+          fi
           # A PR must not loosen the gate that judges it: run the base branch's copy of the scripts.
           if git cat-file -e "$BASE_SHA:.dm/lib/dm-gate.sh" 2>/dev/null; then
             git checkout "$BASE_SHA" -- .dm/lib

@@ -461,6 +461,7 @@ test("workflow: every action pinned by commit sha, gitleaks pinned by checksum",
 
 test("workflow: the gate runs the base branch's scripts, tests skip docs-only PRs and wait for the gate", () => {
   assert.match(WF, /git checkout "\$BASE_SHA" -- \.dm\/lib/);
+  assert.match(WF, /\[ "\$HEAD_REPO" != "\$GITHUB_REPOSITORY" \]/, "fork branches are refused");
   assert.match(WF, /bash \.dm\/lib\/dm-gate\.sh pre-push/);
   assert.match(WF, /needs: gate/);
   assert.match(WF, /if: needs\.gate\.outputs\.code == 'true'/);
