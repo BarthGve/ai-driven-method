@@ -20,7 +20,8 @@
 #   dm-gate pre-commit                       block code without validated plan + ready child;
 #                                            block app code on story framing branches (docs only)
 #   dm-gate pre-push                         refuse non-next into main; require VERSION bump + changelog on release;
-#                                            gate ticket merges into next (review + product doc)
+#                                            gate ticket merges into next (review + product doc), framing docs-only.
+#                                            Also run by the CI workflow (dm-gate.yml) on each PR, fed the PR refs.
 set -euo pipefail
 
 repo_root() { git rev-parse --show-toplevel 2>/dev/null || pwd; }
@@ -288,6 +289,14 @@ pre_push() {
             && [ -n "$id" ]; then
             ship_allowed "$id" "$local_sha" || { echo "dm-gate: refusing to push $remote_ref — '$id' has no passed review." >&2; rc=1; }
             product_doc_ok "$id" || rc=1
+          elif [ -n "$id" ] && [ "$range" != "$local_sha" ]; then
+            # Story framing branch: docs only.
+            local bad
+            bad="$(git diff --name-only "$remote_sha...$local_sha" | grep -v '^docs/' || true)"
+            if [ -n "$bad" ]; then
+              echo "dm-gate: refusing to push $remote_ref — story framing branch ${local_ref#refs/heads/} must be docs-only; found: $(echo "$bad" | tr '\n' ' ')" >&2
+              rc=1
+            fi
           fi
           ;;
       esac

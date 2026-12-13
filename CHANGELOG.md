@@ -22,6 +22,11 @@ l'interface d'installation, le patch jamais.
   `oracle: sha256:<clé>` dans l'en-tête du plan. `dm-gate.sh plan-validated` refuse un plan validé qui
   déclare un oracle sans le sceller ; un plan sans section `## Oracle` reste accepté. La vérification
   au commit viendra avec s06.
+- Porte serveur : `/dm-init` pose `.github/workflows/dm-gate.yml`, rallume Actions et rend le job
+  `gate` obligatoire sur `main` et `next` (`enforce_admins` sur les deux). `gate` rejoue
+  `dm-gate.sh pre-push` sur les refs de la PR avec les scripts de la branche de base, et gitleaks sur
+  les seuls commits de la PR ; `tests` lance la commande `full` d'AGENTS.md, sauté pour une PR de docs.
+  Budget de minutes : `pull_request` seulement, une exécution par PR à la fois, deux jobs, délais courts.
 - Fermeture des Issues : `/dm-ship` ferme l'Issue du ticket après la fusion prouvée (son
   statut reste `test`), `/dm-release` ferme l'US livrée (`dm-board.sh issue-close`). La
   colonne « Sub-issues progress » du board, qui compte les sous-issues fermées, suit enfin la
@@ -118,6 +123,9 @@ l'interface d'installation, le patch jamais.
 ### À savoir
 - Une revue écrite avant cette version n'a pas de ligne `Tree reviewed:` : la porte la
   refuse. Relancer `/dm-review` sur les tickets en cours avant `/dm-ship`.
+- Projets existants : relancer `install.sh init` puis `/dm-init` pour poser le workflow et rallumer
+  Actions (coupé par les versions précédentes). Le job `tests` gère npm et pnpm ; une autre pile se
+  câble à la main dans le workflow.
 - Revues existantes : un fichier sans `## Round` reste lu (dernier `Ship allowed:`) ; le
   prochain `/dm-review` y ajoute le round 2. Relance `./install.sh --hooks` : les anciens
   hooks de `.dm-hooks/` acceptent n'importe quel `Ship allowed: yes` du fichier, même suivi d'un `no`.

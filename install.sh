@@ -284,6 +284,9 @@ sync_lib() {
   local payload="${1:-$SRC}"
   mkdir -p ./.dm/lib
   cp -R "$payload/lib/." ./.dm/lib/
+  # The CI gate runs .dm/lib/dm-gate.sh and /dm-init copies .dm/lib/dm-gate.yml to .github/workflows/.
+  [ -f "$payload/hooks/dm-gate.sh" ] && cp "$payload/hooks/dm-gate.sh" ./.dm/lib/
+  [ -f "$payload/workflows/dm-gate.yml" ] && cp "$payload/workflows/dm-gate.yml" ./.dm/lib/
   chmod +x ./.dm/lib/*.sh 2>/dev/null || true
 }
 
@@ -388,7 +391,7 @@ case "$MODE" in
     seed_cache() {
       mkdir -p "$CACHE"
       cp -R "$SRC/templates" "$CACHE/"
-      cp -R "$SRC/lib" "$CACHE/"
+      cp -R "$SRC/lib" "$SRC/hooks" "$SRC/workflows" "$CACHE/"
       cp "$SRC/AGENTS.md" "$CACHE/"
       cp "$PAYLOAD_ROOT/install.sh" "$CACHE/install.sh" 2>/dev/null \
         || cp "${BASH_SOURCE[0]:-$0}" "$CACHE/install.sh" 2>/dev/null || true

@@ -415,12 +415,87 @@ test("pre-commit refuses code on story framing branch", () => {
   assert.throws(() => runGate(d, ["pre-commit"]));
 });
 
-test("no GitHub Actions workflow ships; dm-init disables Actions on the repo", () => {
-  assert.equal(existsSync(join(ROOT, "src/workflows")), false);
-  assert.equal(existsSync(join(ROOT, ".github/workflows")), false);
+test("dm-init poses the CI gate: Actions on, gate required, admins included, no Actions file in this repo", () => {
+  assert.equal(existsSync(join(ROOT, ".github/workflows")), false, "the method repo itself burns no minutes");
   const init = readFileSync(join(LIB_SRC, "dm-init.sh"), "utf8");
-  assert.match(init, /actions\/permissions" -F enabled=false/);
-  assert.doesNotMatch(init, /cp .*\.github\/workflows/);
+  assert.match(init, /actions\/permissions" -F enabled=true/);
+  assert.doesNotMatch(init, /enabled=false/);
+  assert.match(init, /"required_status_checks": \{ "strict": false, "contexts": \["gate"\] \}/);
+  assert.match(init, /"enforce_admins": true,/);
+  assert.match(init, /cp "\$src" "\$dst"/);
+});
+
+// ---------------------------------------------------------------- CI workflow budget (s01)
+
+const WF = readFileSync(join(ROOT, "src/workflows/dm-gate.yml"), "utf8");
+const jobBlocks = () => WF.split(/^jobs:\n/m)[1].split(/^  (?=[a-z]+:\n)/m).filter(Boolean);
+
+test("workflow: pull_request into next/main only, never push, one run per PR", () => {
+  const on = WF.match(/^on:\n([\s\S]*?)\n\S/m)[1];
+  assert.match(on, /pull_request:/);
+  assert.match(on, /branches: \[next, main\]/);
+  assert.doesNotMatch(WF, /^\s*push:/m);
+  assert.doesNotMatch(WF, /pull_request_target|workflow_dispatch|schedule:/);
+  assert.match(WF, /^concurrency:\n\s+group: .*pull_request\.number.*\n\s+cancel-in-progress: true/m);
+});
+
+test("workflow: at most two jobs, each with a short timeout, no matrix, read-only token", () => {
+  const jobs = jobBlocks();
+  assert.ok(jobs.length >= 1 && jobs.length <= 2, `jobs: ${jobs.length}`);
+  for (const j of jobs) {
+    const t = Number(j.match(/timeout-minutes: (\d+)/)[1]);
+    assert.ok(t > 0 && t <= 10, j.split("\n")[0]);
+  }
+  assert.doesNotMatch(WF, /matrix:/);
+  assert.match(WF, /^permissions:\n\s+contents: read\n\n/m);
+  assert.doesNotMatch(WF, /secrets\./);
+});
+
+test("workflow: every action pinned by commit sha, gitleaks pinned by checksum", () => {
+  const uses = [...WF.matchAll(/uses: (\S+)/g)].map((m) => m[1]);
+  assert.ok(uses.length > 0);
+  for (const u of uses) assert.match(u, /@[0-9a-f]{40}$/, u);
+  assert.match(WF, /sha256sum -c -/);
+  assert.match(WF, /gitleaks" git --no-banner --redact --log-opts="\$BASE_SHA\.\.\$HEAD_SHA"/);
+});
+
+test("workflow: the gate runs the base branch's scripts, tests skip docs-only PRs and wait for the gate", () => {
+  assert.match(WF, /git checkout "\$BASE_SHA" -- \.dm\/lib/);
+  assert.match(WF, /bash \.dm\/lib\/dm-gate\.sh pre-push/);
+  assert.match(WF, /needs: gate/);
+  assert.match(WF, /if: needs\.gate\.outputs\.code == 'true'/);
+  assert.doesNotMatch(WF, /^\s+paths:/m);
+  assert.doesNotMatch(WF, /run: [^\n]*\$\{\{/, "no expression interpolated into a script");
+});
+
+// The gate job feeds pre-push the PR's refs on stdin: same check, same failures.
+const prRefs = (d, head, base) => {
+  const sha = (r) => execSync(`git rev-parse ${r}`, { cwd: d, encoding: "utf8" }).trim();
+  return `refs/heads/${head} ${sha(head)} refs/heads/${base} ${sha(base)}\n`;
+};
+
+test("CI gate: a ticket PR whose last round says Ship allowed: no fails", () => {
+  const d = repo();
+  execSync("git checkout -q -b feature/s01-x/t01-y next", { cwd: d, stdio: "pipe" });
+  mkdirSync(join(d, "docs/reviews/s01-x"), { recursive: true });
+  mkdirSync(join(d, "docs/product"), { recursive: true });
+  writeFileSync(join(d, "docs/product/s01-x.md"), "p");
+  writeFileSync(join(d, "docs/reviews/s01-x/t01-y.md"), "## Round 1\nShip allowed: yes\n## Round 2\nShip allowed: no\n");
+  writeFileSync(join(d, "code.js"), "1");
+  execSync("git add -A && git commit -qm feat", { cwd: d, stdio: "pipe" });
+  assert.throws(() => runGate(d, ["pre-push"], { input: prRefs(d, "feature/s01-x/t01-y", "next") }));
+});
+
+test("CI gate: a framing PR that carries app code fails, a docs-only one passes", () => {
+  const d = repo();
+  execSync("git checkout -q -b feature/s01-x next", { cwd: d, stdio: "pipe" });
+  mkdirSync(join(d, "docs/plans"), { recursive: true });
+  writeFileSync(join(d, "docs/plans/s01-x.md"), "plan");
+  execSync("git add -A && git commit -qm plan", { cwd: d, stdio: "pipe" });
+  assert.equal(runGate(d, ["pre-push"], { input: prRefs(d, "feature/s01-x", "next") }), "");
+  writeFileSync(join(d, "app.js"), "1");
+  execSync("git add -A && git commit -qm code", { cwd: d, stdio: "pipe" });
+  assert.throws(() => runGate(d, ["pre-push"], { input: prRefs(d, "feature/s01-x", "next") }), (e) => /docs-only; found: app\.js/.test(e.stderr));
 });
 
 // Bounded fix loop (s04): refused rounds since the last `Arbitration: retry`.
