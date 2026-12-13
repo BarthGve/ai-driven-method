@@ -245,8 +245,11 @@ One canonical source (`src/`), one installer, per-tool emission — no forked co
 | Commands (`dm-*`) | `.claude/commands/*.md` | emitted as `.codex/skills/*` | `.grok/commands/*.md` |
 | File/board/git gates | ✅ | ✅ | ✅ |
 | "No direct coding" via tool permissions | ✅ mechanical | ~ agent sandbox | ~ agent sandbox |
+| Deny rules (`--permissions`: secrets, `--no-verify`, `core.hooksPath`, force push, gate scripts) | ✅ `permissions.deny` | ✗ not mapped (Codex sandbox config stays with the user) ; server gate | ✗ not mapped ; server gate |
 | Subagent model routing | ✅ | note only | note only |
 | Design canvas (`/design`) | ✅ native | brief round-trip | brief round-trip |
+
+Deny rules match the command text the agent writes (Claude Code splits `&&`, `;` and subshells), not every way to run a program: `sh -c '…'` or `/usr/bin/git` get around them. They stop the usual form and make a bypass deliberate; the server gate stays the backstop. `docs/reviews/**` is not denied, since `/dm-review` writes there: the review is protected by its `Tree reviewed:` binding instead. `.env.*` is denied as a whole, `.env.example` included.
 
 ### Repo-level enforcement (`--hooks`)
 
