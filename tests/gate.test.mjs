@@ -20,6 +20,12 @@ const AGENTS = join(ROOT, "src/AGENTS.md");
 const GH_STUB = join(ROOT, "tests/fixtures/gh-stub.sh");
 const LIB_SRC = join(ROOT, "src/lib");
 
+const WITNESS = join(ROOT, "src/lib/dm-witness.sh");
+// The content key a review records (`Tree reviewed:`), as /dm-review computes it.
+const treeOf = (d, rev = "HEAD") =>
+  execFileSync("bash", [WITNESS, "--tree", rev], { cwd: d, encoding: "utf8" }).trim();
+const reviewed = (d, body) => `${body}Tree reviewed: ${treeOf(d)}\n`;
+
 const BOARD_CONFIG = {
   owner: "acme",
   repo: "app",
@@ -138,7 +144,7 @@ test("ship-allowed passes with Ship allowed: yes", () => {
   mkdirSync(join(d, "docs/reviews"), { recursive: true });
   writeFileSync(
     join(d, "docs/reviews/s01-x.md"),
-    "Max severity: none\nShip allowed: yes\n",
+    reviewed(d, "Max severity: none\nShip allowed: yes\n"),
   );
   assert.equal(runGate(d, ["ship-allowed", "s01-x"]), "");
 });
@@ -148,7 +154,7 @@ test("ship-allowed accepts ticket review path", () => {
   mkdirSync(join(d, "docs/reviews/s01-x"), { recursive: true });
   writeFileSync(
     join(d, "docs/reviews/s01-x/t01-y.md"),
-    "Max severity: none\nShip allowed: yes\n",
+    reviewed(d, "Max severity: none\nShip allowed: yes\n"),
   );
   assert.equal(runGate(d, ["ship-allowed", "s01-x/t01-y"]), "");
 });
@@ -160,13 +166,56 @@ const ROUNDS_YES_THEN_NO = "## Round 1\nShip allowed: yes\n## Round 2\nShip allo
 function withReview(body) {
   const d = repo();
   mkdirSync(join(d, "docs/reviews/s01-x"), { recursive: true });
-  writeFileSync(join(d, "docs/reviews/s01-x/t01-y.md"), body);
+  writeFileSync(join(d, "docs/reviews/s01-x/t01-y.md"), reviewed(d, body));
+  mkdirSync(join(d, ".dm/lib"), { recursive: true });
+  cpSync(WITNESS, join(d, ".dm/lib/dm-witness.sh"));
   return d;
 }
 
 test("ship-allowed reads the last round's verdict", () => {
   assert.equal(runGate(withReview(ROUNDS_NO_THEN_YES), ["ship-allowed", "s01-x/t01-y"]), "");
   assert.throws(() => runGate(withReview(ROUNDS_YES_THEN_NO), ["ship-allowed", "s01-x/t01-y"]));
+});
+
+test("ship-allowed refuses a yes verdict without a Tree reviewed line", () => {
+  const d = repo();
+  mkdirSync(join(d, "docs/reviews/s01-x"), { recursive: true });
+  writeFileSync(join(d, "docs/reviews/s01-x/t01-y.md"), "Max severity: none\nShip allowed: yes\n");
+  assert.throws(() => runGate(d, ["ship-allowed", "s01-x/t01-y"]), (e) => /Tree reviewed/.test(e.stderr));
+});
+
+test("ship-allowed refuses a commit added after the green review", () => {
+  const d = withReview("## Round 1\nShip allowed: yes\n");
+  writeFileSync(join(d, "code.js"), "unreviewed");
+  execSync("git add code.js && git commit -m late", { cwd: d, stdio: "pipe" });
+  assert.throws(() => runGate(d, ["ship-allowed", "s01-x/t01-y"]), (e) => /content changed since the review/.test(e.stderr));
+});
+
+test("committing the review and ticking the plan keep the reviewed tree", () => {
+  const d = withReview("## Round 1\nShip allowed: yes\n");
+  mkdirSync(join(d, "docs/plans"), { recursive: true });
+  writeFileSync(join(d, "docs/plans/s01-x.md"), "- [x] done\n");
+  execSync("git add docs && git commit -m review", { cwd: d, stdio: "pipe" });
+  assert.equal(runGate(d, ["ship-allowed", "s01-x/t01-y"]), "");
+});
+
+test("installed hook (.dm-hooks) reads .dm/lib, and fails closed without it", () => {
+  const d = withReview("## Round 1\nShip allowed: yes\n");
+  mkdirSync(join(d, ".dm-hooks"));
+  cpSync(GATE, join(d, ".dm-hooks/dm-gate.sh"));
+  const run = () =>
+    execFileSync("bash", [join(d, ".dm-hooks/dm-gate.sh"), "ship-allowed", "s01-x/t01-y"], { cwd: d, stdio: "pipe" });
+  run();
+  execSync("rm -rf .dm", { cwd: d });
+  assert.throws(run, (e) => /dm-witness\.sh missing/.test(e.stderr));
+});
+
+test("ship-allowed checks the commit it is given, not only HEAD", () => {
+  const d = withReview("## Round 1\nShip allowed: yes\n");
+  const reviewedSha = execSync("git rev-parse HEAD", { cwd: d, encoding: "utf8" }).trim();
+  writeFileSync(join(d, "code.js"), "later");
+  execSync("git add code.js && git commit -m later", { cwd: d, stdio: "pipe" });
+  assert.equal(runGate(d, ["ship-allowed", "s01-x/t01-y", reviewedSha]), "");
 });
 
 test("dm-ship's own gate command reads the last round's verdict", () => {
@@ -177,6 +226,10 @@ test("dm-ship's own gate command reads the last round's verdict", () => {
   const gate = (d) => execSync(cmd, { cwd: d, shell: "/bin/bash", stdio: "pipe" });
   gate(withReview(ROUNDS_NO_THEN_YES));
   assert.throws(() => gate(withReview(ROUNDS_YES_THEN_NO)));
+  const late = withReview(ROUNDS_NO_THEN_YES);
+  writeFileSync(join(late, "code.js"), "unreviewed");
+  execSync("git add code.js && git commit -m late", { cwd: late, stdio: "pipe" });
+  assert.throws(() => gate(late));
 });
 
 test("default-integration-branch prints next", () => {
@@ -244,6 +297,10 @@ test("pre-push allows ticket feature branch into next with Ship allowed", () => 
   writeFileSync(join(d, "docs/product/s01-x.md"), "p");
   execSync("git add code.js docs && git commit -m feat", { cwd: d, stdio: "pipe" });
   const sha = execSync("git rev-parse HEAD", { cwd: d, encoding: "utf8" }).trim();
+  writeFileSync(
+    join(d, "docs/reviews/s01-x/t01-y.md"),
+    reviewed(d, "Max severity: none\nShip allowed: yes\n"),
+  );
   const zero = "0000000000000000000000000000000000000000";
   const input = `refs/heads/feature/s01-x/t01-y ${sha} refs/heads/next ${zero}\n`;
   assert.equal(runGate(d, ["pre-push"], { input }), "");

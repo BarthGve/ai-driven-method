@@ -101,3 +101,19 @@ test("a name outside [a-z0-9-] is refused", () => {
   const r = spawnSync("bash", [WITNESS, "../x", "--", "true"], { cwd: d, encoding: "utf8" });
   assert.equal(r.status, 2);
 });
+
+test("--tree gives the stamp's content key, for the working tree or a commit", () => {
+  const { d, git } = repo();
+  const tree = (...a) => execFileSync("bash", [WITNESS, "--tree", ...a], { cwd: d, encoding: "utf8" }).trim();
+  const clean = tree();
+  assert.equal(tree("HEAD"), clean);
+  mkdirSync(join(d, "docs/reviews"), { recursive: true });
+  writeFileSync(join(d, "docs/reviews/r.md"), "Ship allowed: yes\n");
+  git("add", "-A");
+  git("commit", "-qm", "review");
+  assert.equal(tree("HEAD"), clean);
+  writeFileSync(join(d, "a.js"), "changed\n");
+  assert.notEqual(tree(), clean);
+  assert.equal(tree("HEAD"), clean);
+  assert.equal(spawnSync("bash", [WITNESS, "--tree", "nope"], { cwd: d }).status, 2);
+});

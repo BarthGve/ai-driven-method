@@ -57,4 +57,5 @@ Diff reviewed: `git diff next...feature/<story-id>/<ticket-id>` at `<short sha>`
 ### Verdict
 Max severity: <critical | major | minor | none>
 Ship allowed: <yes | no>
+Tree reviewed: <output of `bash .dm/lib/dm-witness.sh --tree HEAD` in the ticket worktree>
 

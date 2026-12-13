@@ -15,8 +15,8 @@ worktree. Missing worktree, wrong branch, detached HEAD or repository base →
 STOP; never checkout the feature branch in the repository base directory.
 
 ## Step 0 — Gate (fail-closed, mechanical)
-Run: `grep '^Ship allowed:' docs/reviews/<story-id>/<ticket-id>.md | tail -n 1 | grep -q '^Ship allowed: yes'` — the review appends rounds, only the last verdict counts.
-If the file is missing or the command fails, STOP immediately: "Ship blocked — review missing or negative. Run /dm-review <story-id> <ticket-id>." Nothing below runs without a passing gate.
+Run: `grep '^Ship allowed:' docs/reviews/<story-id>/<ticket-id>.md | tail -n 1 | grep -q '^Ship allowed: yes' && [ "$(grep '^Tree reviewed:' docs/reviews/<story-id>/<ticket-id>.md | tail -n 1 | sed 's/^Tree reviewed: *//')" = "$(bash .dm/lib/dm-witness.sh --tree HEAD)" ]` — the review appends rounds, only the last verdict counts, and it opens the gate only for the content it judged (`Tree reviewed:`).
+If the file is missing or the command fails, STOP immediately: "Ship blocked — review missing, negative, or older than the last commit. Run /dm-review <story-id> <ticket-id>." Nothing below runs without a passing gate.
 
 Board gate (child only), same as execute:
 ```bash
@@ -34,7 +34,7 @@ Then proceed:
    git merge-tree --write-tree --quiet origin/next HEAD   # exit 0 = merges cleanly, 1 = conflict
    ```
    - Exit 0 → continue; the squash merge takes care of a branch that is merely behind.
-   - Exit 1 → `git rebase origin/next`. If the rebase stops on a conflict: `git rebase --abort` and STOP: "Ship blocked — conflict with next on <files>. Fix via /dm-execute <story-id> <ticket-id> (fix mode): rebase on origin/next and resolve, regenerating a migration rather than hand-merging it." If it applies cleanly: rerun `full` through the witness (the content changed, so it really runs). Failing tests → STOP, same fix-mode message. The rebased branch is pushed with `--force-with-lease` in the next step.
+   - Exit 1 → `git rebase origin/next`. If the rebase stops on a conflict: `git rebase --abort` and STOP: "Ship blocked — conflict with next on <files>. Fix via /dm-execute <story-id> <ticket-id> (fix mode): rebase on origin/next and resolve, regenerating a migration rather than hand-merging it." If it applies cleanly, the content is no longer the one reviewed (`Tree reviewed:`): STOP: "Ship blocked — rebased on next, the reviewed content changed. Run /dm-review <story-id> <ticket-id>, then /dm-ship again." The new review reruns `full`; the next /dm-ship finds the branch up to date and pushes it with `--force-with-lease` in the next step.
 3. If a PR for `feature/<story-id>/<ticket-id>` already exists, don't open a duplicate — check its state: MERGED → jump straight to the Cleanup step; OPEN → push the branch (`git push --force-with-lease origin feature/<story-id>/<ticket-id>` after a rebase) and continue. Otherwise push the branch and open a clean PR from `feature/<story-id>/<ticket-id>` to **`next`** (never `main`): `gh pr create --base next --head feature/<story-id>/<ticket-id> …`. Clear title, structured description (what, why, how to test), readable diff. Include the review verdict (max severity + findings summary) in the PR body.
 4. Read the ship strategy from AGENTS.md ("Ship strategy" section). No section, or no explicit `auto` → the mode is manual.
 

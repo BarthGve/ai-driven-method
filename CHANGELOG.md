@@ -31,6 +31,12 @@ l'interface d'installation, le patch jamais.
   Deux tickets en parallèle ne verrouillent ni ne vident plus la même base de test.
 
 ### Modifié
+- Le verdict de revue est lié au contenu livré : `/dm-review` écrit `Tree reviewed: <clé>`
+  (`dm-witness.sh --tree HEAD`, même filtre que le témoin) et `dm-gate.sh ship-allowed`,
+  le hook `pre-push` et l'étape 0 de `/dm-ship` refusent un `Ship allowed: yes` posé sur un
+  autre contenu. Un commit ajouté après une revue verte exige une nouvelle revue ; committer
+  la revue ou cocher le plan ne l'invalide pas ; un rebase sur `next` par `/dm-ship` renvoie
+  vers `/dm-review`.
 - L'US suit ses tickets : chaque `status-set` sur un ticket recalcule son US, dans la même
   lecture du board. Avant, seul `/dm-ship` le faisait, et l'US restait en `backlog` pendant
   que ses tickets avançaient. Un ticket `ready` compte désormais : l'US passe `in progress`.
@@ -95,6 +101,8 @@ l'interface d'installation, le patch jamais.
   Il lit désormais tout le board, page par page, sans limite.
 
 ### À savoir
+- Une revue écrite avant cette version n'a pas de ligne `Tree reviewed:` : la porte la
+  refuse. Relancer `/dm-review` sur les tickets en cours avant `/dm-ship`.
 - Revues existantes : un fichier sans `## Round` reste lu (dernier `Ship allowed:`) ; le
   prochain `/dm-review` y ajoute le round 2. Relance `./install.sh --hooks` : les anciens
   hooks de `.dm-hooks/` acceptent n'importe quel `Ship allowed: yes` du fichier, même suivi d'un `no`.
