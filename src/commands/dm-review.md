@@ -37,7 +37,7 @@ Invoke the Agent tool:
 - prompt: Review ticket <ticket-id> of story <story-id> (diff `git diff next...feature/<story-id>/<ticket-id>`). Fill templates/review-checklist.md; check design-system conformity when the ticket has UI and design docs exist.
 
 ### Step 2 — Report
-Append the reviewer's round to `docs/reviews/<story-id>/<ticket-id>.md`, after any earlier round, never rewriting one. The file MUST end with `Max severity: …` and `Ship allowed: yes` or `Ship allowed: no`: the gates read the last verdict.
+Append the reviewer's round to `docs/reviews/<story-id>/<ticket-id>.md`, after any earlier round, never rewriting one. The file MUST end with `Max severity: …`, `Ship allowed: yes` or `Ship allowed: no`, then `Tree reviewed: <key>` where `<key>` is the output of `bash .dm/lib/dm-witness.sh --tree HEAD` run in the ticket worktree: the gates read the last verdict and open only for the content it judged, so a commit added after this round needs a new review (review and plan files left aside). If `bash .dm/lib/dm-witness.sh --tree` differs from `--tree HEAD`, the worktree holds uncommitted code the verdict would not cover: write no verdict, STOP and have the ticket committed first.
 
 ### Step 3 — Gate (fail-closed)
 - CRITICAL or MAJOR → "Ship blocked. Fix via /dm-execute <story-id> <ticket-id> (fix mode), then rerun /dm-review …"

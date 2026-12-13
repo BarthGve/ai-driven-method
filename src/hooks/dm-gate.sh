@@ -11,7 +11,7 @@
 #
 # Subcommands:
 #   dm-gate plan-validated <id>              exit 0 if docs/plans/<story>.md has `validated: yes`
-#   dm-gate ship-allowed  <id>               exit 0 if the review's last verdict is `Ship allowed: yes`
+#   dm-gate ship-allowed  <id> [commit]      exit 0 if the last verdict is `Ship allowed: yes` for the content of <commit> (HEAD)
 #   dm-gate ready-ok [story/ticket]          exit 0 if board child is ready|in progress (or no config)
 #   dm-gate default-integration-branch       prints `next`
 #   dm-gate pre-commit                       block code without validated plan + ready child;
@@ -36,6 +36,22 @@ resolve_board() {
   fi
   if [ -f "$script_dir/../lib/dm-board.sh" ]; then
     printf '%s' "$script_dir/../lib/dm-board.sh"
+    return 0
+  fi
+  return 1
+}
+
+# dm-witness.sh computes the content key a review records; same lookup as dm-board.sh.
+resolve_witness() {
+  local root script_dir
+  root="$(repo_root)"
+  script_dir="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [ -f "$root/.dm/lib/dm-witness.sh" ]; then
+    printf '%s' "$root/.dm/lib/dm-witness.sh"
+    return 0
+  fi
+  if [ -f "$script_dir/../lib/dm-witness.sh" ]; then
+    printf '%s' "$script_dir/../lib/dm-witness.sh"
     return 0
   fi
   return 1
@@ -81,16 +97,32 @@ plan_validated() {
 }
 
 # id may be <story-id> or <story-id>/<ticket-id> → docs/reviews/<id>.md
+# The last verdict must be yes AND the last `Tree reviewed:` must be the content of <commit>
+# (default HEAD): a commit added after a green review does not ride on it.
 ship_allowed() {
-  local id="$1" root; root="$(repo_root)"
+  local id="$1" commit="${2:-HEAD}" root witness reviewed actual; root="$(repo_root)"
   local f="$root/docs/reviews/$id.md"
   [ -f "$f" ] || { echo "dm-gate: no review for '$id' (docs/reviews/$id.md missing). Run /dm-review $id." >&2; return 1; }
   # Rounds are appended: only the last verdict counts.
-  if grep -E '^Ship allowed:' "$f" | tail -n 1 | grep -qE '^Ship allowed:[[:space:]]*yes[[:space:]]*$'; then
-    return 0
+  if ! grep -E '^Ship allowed:' "$f" | tail -n 1 | grep -qE '^Ship allowed:[[:space:]]*yes[[:space:]]*$'; then
+    echo "dm-gate: ship blocked for '$id' (docs/reviews/$id.md is not 'Ship allowed: yes')." >&2
+    return 1
   fi
-  echo "dm-gate: ship blocked for '$id' (docs/reviews/$id.md is not 'Ship allowed: yes')." >&2
-  return 1
+  reviewed="$(grep -E '^Tree reviewed:' "$f" | tail -n 1 | sed -E 's/^Tree reviewed:[[:space:]]*//; s/[[:space:]]*$//' || true)"
+  if [ -z "$reviewed" ]; then
+    echo "dm-gate: ship blocked for '$id' — the review names no 'Tree reviewed:' line, so it cannot be tied to the content shipped. Rerun /dm-review $id." >&2
+    return 1
+  fi
+  if ! witness="$(resolve_witness)"; then
+    echo "dm-gate: dm-witness.sh missing — cannot check what '$id' review judged." >&2
+    return 1
+  fi
+  actual="$(bash "$witness" --tree "$commit")" || return 1
+  if [ "$reviewed" != "$actual" ]; then
+    echo "dm-gate: ship blocked for '$id' — the content changed since the review (reviewed $reviewed, now $actual). Rerun /dm-review $id." >&2
+    return 1
+  fi
+  return 0
 }
 
 # Ticket PRs require the story product doc (docs/product/<story-id>.md).
@@ -230,26 +262,27 @@ pre_push() {
           id="$(story_id_from_branch "${local_ref#refs/heads/}")"
           if [ -n "$(ticket_id_from_branch "${local_ref#refs/heads/}")" ] \
             && [ -n "$id" ]; then
-            ship_allowed "$id" || { echo "dm-gate: refusing to push $remote_ref — '$id' has no passed review." >&2; rc=1; }
+            ship_allowed "$id" "$local_sha" || { echo "dm-gate: refusing to push $remote_ref — '$id' has no passed review." >&2; rc=1; }
             product_doc_ok "$id" || rc=1
           fi
           ;;
       esac
 
-      while IFS= read -r id; do
+      local merge
+      while IFS=' ' read -r merge id; do
         [ -n "$id" ] || continue
         case "$id" in
           */*) ;; # ticket work id
           *) continue ;; # story framing merge — no review file required
         esac
-        if ! ship_allowed "$id"; then
+        # The merged branch tip is the merge's second parent: that is the content reviewed.
+        if ! ship_allowed "$id" "$merge^2"; then
           echo "dm-gate: refusing to push $remote_ref — ticket '$id' was merged without a passed review." >&2
           rc=1
         fi
         product_doc_ok "$id" || rc=1
-      done < <(git log --merges --format='%s' "$range" 2>/dev/null \
-                | sed -n "s/.*Merge branch '\\(feature\\/[^']*\\)'.*/\\1/p" \
-                | sed 's#^feature/##' | sort -u)
+      done < <(git log --merges --format='%H %s' "$range" 2>/dev/null \
+                | sed -n "s/^\\([0-9a-f]*\\) .*Merge branch 'feature\\/\\([^']*\\)'.*/\\1 \\2/p")
     fi
   done
   return "$rc"
@@ -258,13 +291,13 @@ pre_push() {
 cmd="${1:-}"
 case "$cmd" in
   plan-validated)               plan_validated "${2:?story id required}" ;;
-  ship-allowed)                 ship_allowed   "${2:?story or ticket id required}" ;;
+  ship-allowed)                 ship_allowed   "${2:?story or ticket id required}" "${3:-HEAD}" ;;
   ready-ok)                     ready_ok       "${2:-}" ;;
   default-integration-branch)   integration_branch; printf '\n' ;;
   pre-commit)                   pre_commit ;;
   pre-push)                     pre_push ;;
   *)
-    echo "usage: dm-gate {plan-validated <id>|ship-allowed <id>|ready-ok [story/ticket]|default-integration-branch|pre-commit|pre-push}" >&2
+    echo "usage: dm-gate {plan-validated <id>|ship-allowed <id> [commit]|ready-ok [story/ticket]|default-integration-branch|pre-commit|pre-push}" >&2
     exit 2
     ;;
 esac

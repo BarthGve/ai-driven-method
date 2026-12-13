@@ -7,26 +7,46 @@
 # pipeline writes them between checks and no test reads them. A stamp is saved only when the
 # command exits 0 and the content did not change while it ran; otherwise the paths the run
 # changed are named, since every later phase would rerun the check. Exit code passes through.
+#
+# Usage: dm-witness.sh --tree [<commit>]
+# Prints that content key alone: of the working tree, or of <commit>. The review records it
+# (`Tree reviewed:`) and the ship gate compares it, so a verdict only opens the gate for the
+# exact content it judged. Same filter as the stamp: one rule, one place.
 set -euo pipefail
+
+# Tree of the content as the check sees it: the working tree, or the commit given.
+tree() {
+  local idx t
+  idx="$(mktemp)"
+  if [ -n "${1:-}" ]; then
+    GIT_INDEX_FILE="$idx" git read-tree "$1"
+  else
+    # -p keeps the index mtime: git's racy-clean check then rehashes files edited in the same second.
+    cp -p "$(git rev-parse --git-path index)" "$idx" 2>/dev/null || :
+    GIT_INDEX_FILE="$idx" git add -A -- . >/dev/null 2>&1
+  fi
+  GIT_INDEX_FILE="$idx" git rm -r -q --cached --ignore-unmatch -- docs/reviews docs/plans >/dev/null
+  t="$(GIT_INDEX_FILE="$idx" git write-tree)"
+  rm -f "$idx"
+  echo "$t"
+}
+
+if [ "${1:-}" = "--tree" ]; then
+  [ $# -le 2 ] || { echo "usage: dm-witness.sh --tree [<commit>]" >&2; exit 2; }
+  if [ -n "${2:-}" ]; then
+    rev="$(git rev-parse --verify --quiet "$2^{commit}")" || { echo "dm-witness: not a commit: $2" >&2; exit 2; }
+    tree "$rev"
+  else
+    tree
+  fi
+  exit 0
+fi
 
 name="${1:-}"
 case "$name" in ""|*[!a-z0-9-]*) echo "dm-witness: name must match [a-z0-9-]+" >&2; exit 2 ;; esac
 shift
 [ "${1:-}" = "--" ] && shift
 [ $# -gt 0 ] || { echo "usage: dm-witness.sh <name> -- <command...>" >&2; exit 2; }
-
-# Tree of the working-tree content as the check sees it.
-tree() {
-  local idx t
-  idx="$(mktemp)"
-  # -p keeps the index mtime: git's racy-clean check then rehashes files edited in the same second.
-  cp -p "$(git rev-parse --git-path index)" "$idx" 2>/dev/null || :
-  GIT_INDEX_FILE="$idx" git add -A -- . >/dev/null 2>&1
-  GIT_INDEX_FILE="$idx" git rm -r -q --cached --ignore-unmatch -- docs/reviews docs/plans >/dev/null
-  t="$(GIT_INDEX_FILE="$idx" git write-tree)"
-  rm -f "$idx"
-  echo "$t"
-}
 key() { printf '%s\n%s\n' "$1" "$cmd" | git hash-object --stdin; }
 
 dir="$(git rev-parse --git-path dm-witness)"
