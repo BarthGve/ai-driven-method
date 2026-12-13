@@ -64,7 +64,7 @@ Worktree: `.worktrees/<story-id>/<ticket-id>` on `feature/<story-id>/<ticket-id>
 Same as `/dm-execute`: `status-set … "in progress"`, delegate `implementer` for that ticket only.
 
 ### Phase 2 — Review
-Same as `/dm-review` for `<story-id> <ticket-id>`. Gate: last round `Ship allowed: no` → fix loop via execute (max 2), each review appending a round.
+Same as `/dm-review` for `<story-id> <ticket-id>`. Gate: last round `Ship allowed: no` → fix loop via execute (at most 2 per drive, under the ticket-wide cap of 5 refused rounds that `/dm-execute` enforces), each review appending a round.
 
 ### Phase 3 — Ship checkpoint
 AskUserQuestion: "Ship now?" — Ship / Not now. Only explicit Ship runs `/dm-ship` (PR `--base next`; after MERGED: `status-set … test`, which re-derives the parent).

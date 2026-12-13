@@ -221,3 +221,46 @@ test("ship closes the ticket Issue after test; release closes the story", () => 
   assert.ok(cleanup.indexOf("status-set <story-id>/<ticket-id> test") < cleanup.indexOf("issue-close <story-id>/<ticket-id>"));
   assert.match(readFileSync("src/commands/dm-release.md", "utf8"), /issue-close <story-id>\n/);
 });
+
+// ---------------------------------------------------------------- bounded fix loop (s04)
+
+const FLOW_TEXTS = [
+  "src/commands/dm-execute.md", "src/agents/reviewer.md",
+  "src/agents/implementer.md", "src/skills/tdd-skill/SKILL.md",
+];
+
+test("flow texts cite the gate's MAX_FIX_ROUNDS", () => {
+  const max = readFileSync("src/hooks/dm-gate.sh", "utf8").match(/^MAX_FIX_ROUNDS=(\d+)$/m)[1];
+  for (const p of FLOW_TEXTS) {
+    const cited = [...readFileSync(p, "utf8").matchAll(/(\d+) refused rounds/g)].map((m) => m[1]);
+    assert.ok(cited.length > 0, p);
+    assert.deepEqual([...new Set(cited)], [max], p);
+  }
+});
+
+test("dm-execute checks rounds-ok before marking in progress, and stops without the implementer", () => {
+  const t = readFileSync("src/commands/dm-execute.md", "utf8");
+  assert.ok(t.indexOf("dm-gate.sh rounds-ok <story-id>/<ticket-id>") < t.indexOf('status-set <story-id>/<ticket-id> "in progress"'));
+  const step = t.match(/^3\. Bounded fix loop.*$/m)[0];
+  assert.match(step, /without invoking the implementer/);
+  assert.match(step, /without touching the board/);
+  assert.match(step, /Stop diagnosis/);
+});
+
+test("reviewer writes the stop diagnosis", () => {
+  const t = readFileSync("src/agents/reviewer.md", "utf8");
+  for (const s of ["### Stop diagnosis", "recurring findings", "blocking hypothesis", "decision expected"]) {
+    assert.ok(t.includes(s), s);
+  }
+});
+
+test("review template quotes the arbitration line without triggering the gate", () => {
+  const t = readFileSync("src/templates/review-checklist.md", "utf8");
+  assert.ok(t.includes("Arbitration: retry"));
+  assert.doesNotMatch(t, /^Arbitration:\s*retry\s*$/m);
+  assert.doesNotMatch(t, /^Ship allowed:\s*no\s*$/m);
+});
+
+test("orchestrator keeps its 2 per drive under the ticket-wide cap", () => {
+  assert.match(readFileSync("src/commands/dm-orchestrator.md", "utf8"), /at most 2 per drive, under the ticket-wide cap of 5 refused rounds/);
+});

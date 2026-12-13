@@ -12,6 +12,8 @@
 # Subcommands:
 #   dm-gate plan-validated <id>              exit 0 if docs/plans/<story>.md has `validated: yes`
 #   dm-gate ship-allowed  <id> [commit]      exit 0 if the last verdict is `Ship allowed: yes` for the content of <commit> (HEAD)
+#   dm-gate rounds-ok <story/ticket>         exit 0 while fewer than MAX_FIX_ROUNDS rounds say `Ship allowed: no`
+#                                            since the last `Arbitration: retry` line (no review = first run)
 #   dm-gate ready-ok [story/ticket]          exit 0 if board child is ready|in progress (or no config)
 #   dm-gate default-integration-branch       prints `next`
 #   dm-gate pre-commit                       block code without validated plan + ready child;
@@ -24,6 +26,9 @@ repo_root() { git rev-parse --show-toplevel 2>/dev/null || pwd; }
 
 integration_branch() { printf 'next'; }
 production_branch() { printf 'main'; }
+
+# Refused review rounds a ticket may pile up before the maintainer arbitrates. One value, no per-project override.
+MAX_FIX_ROUNDS=5
 
 # Prefer app install path (.dm/lib); fall back to method-repo sibling of this hook.
 resolve_board() {
@@ -123,6 +128,17 @@ ship_allowed() {
     return 1
   fi
   return 0
+}
+
+# Refused rounds counted since the last `Arbitration: retry` line; no review file = first run.
+rounds_ok() {
+  local id="$1" f n
+  f="$(repo_root)/docs/reviews/$id.md"
+  [ -f "$f" ] || return 0
+  n="$(awk '/^Arbitration:[[:space:]]*retry[[:space:]]*$/ { n = 0 } /^Ship allowed:[[:space:]]*no[[:space:]]*$/ { n++ } END { print n + 0 }' "$f")"
+  [ "$n" -lt "$MAX_FIX_ROUNDS" ] && return 0
+  echo "dm-gate: '$id' stopped — $n refused rounds, limit $MAX_FIX_ROUNDS. Read the 'Stop diagnosis' section of docs/reviews/$id.md; to retry after arbitration, append the line 'Arbitration: retry' to it." >&2
+  return 1
 }
 
 # Ticket PRs require the story product doc (docs/product/<story-id>.md).
@@ -292,12 +308,13 @@ cmd="${1:-}"
 case "$cmd" in
   plan-validated)               plan_validated "${2:?story id required}" ;;
   ship-allowed)                 ship_allowed   "${2:?story or ticket id required}" "${3:-HEAD}" ;;
+  rounds-ok)                    rounds_ok      "${2:?story/ticket id required}" ;;
   ready-ok)                     ready_ok       "${2:-}" ;;
   default-integration-branch)   integration_branch; printf '\n' ;;
   pre-commit)                   pre_commit ;;
   pre-push)                     pre_push ;;
   *)
-    echo "usage: dm-gate {plan-validated <id>|ship-allowed <id> [commit]|ready-ok [story/ticket]|default-integration-branch|pre-commit|pre-push}" >&2
+    echo "usage: dm-gate {plan-validated <id>|ship-allowed <id> [commit]|rounds-ok <story/ticket>|ready-ok [story/ticket]|default-integration-branch|pre-commit|pre-push}" >&2
     exit 2
     ;;
 esac

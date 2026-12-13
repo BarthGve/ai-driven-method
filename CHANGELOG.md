@@ -7,6 +7,11 @@ l'interface d'installation, le patch jamais.
 ## Non publié
 
 ### Ajouté
+- Boucle de correction bornée : au plus 5 tours de revue refusés par ticket (`MAX_FIX_ROUNDS`
+  dans `dm-gate.sh`, porte `dm-gate.sh rounds-ok <story>/<ticket>`). Au 5e, le reviewer écrit un
+  « Stop diagnosis » et `/dm-execute` s'arrête sans relancer l'implementer ni toucher au board ;
+  le mainteneur relance en ajoutant la ligne `Arbitration: retry` au fichier de revue.
+  `/dm-orchestrator` garde sa limite de 2 par conduite, sous ce plafond.
 - Fermeture des Issues : `/dm-ship` ferme l'Issue du ticket après la fusion prouvée (son
   statut reste `test`), `/dm-release` ferme l'US livrée (`dm-board.sh issue-close`). La
   colonne « Sub-issues progress » du board, qui compte les sous-issues fermées, suit enfin la

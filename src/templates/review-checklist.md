@@ -55,6 +55,9 @@ Diff reviewed: `git diff next...feature/<story-id>/<ticket-id>` at `<short sha>`
  device to test on. A review that lists nothing here is claiming it saw everything.>
 
 ### Verdict
+> At most 5 refused rounds: the 5th adds "Stop diagnosis". To retry after arbitration, the maintainer appends
+> the line `Arbitration: retry` at the end of the file, alone, without `>` or backticks (this quote does not count).
+
 Max severity: <critical | major | minor | none>
 Ship allowed: <yes | no>
 Tree reviewed: <output of `bash .dm/lib/dm-witness.sh --tree HEAD` in the ticket worktree>
