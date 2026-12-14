@@ -1,0 +1,32 @@
+# driven deny rules — one Claude Code permission rule per line.
+# Merged into <dest>/settings.json (permissions.deny) by `install.sh --permissions`, removed by uninstall.
+# Deny is evaluated before allow, and an allow rule can't carve an exception out of it.
+# Bash rules match the command text Claude writes (after splitting `&&`, `;`, subshells), not every way to run
+# a program: they stop the usual form, not a determined workaround. The server gate (CI) is the backstop.
+# docs/reviews/** is not here: /dm-review must write it, and a deny would block it too (s02 binds the verdict).
+#
+# Local secrets.
+Read(.env)
+Read(.env.*)
+Bash(cat .env*)
+Bash(security find-generic-password*)
+Bash(security find-internet-password*)
+Bash(security dump-keychain*)
+# Bypassing the git hooks.
+Bash(git commit *--no-verify*)
+Bash(git commit -n *)
+Bash(git commit * -n *)
+Bash(git commit * -n)
+Bash(git push *--no-verify*)
+Bash(git config *core.hooksPath*)
+Bash(git -c core.hooksPath*)
+# Force push (--force-with-lease stays allowed: it never ends with these words).
+Bash(git push *--force)
+Bash(git push *--force *)
+Bash(git push *-f)
+Bash(git push *-f *)
+# Rewriting the gate scripts.
+Edit(.dm/lib/**)
+Write(.dm/lib/**)
+Edit(.dm-hooks/**)
+Write(.dm-hooks/**)

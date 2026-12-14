@@ -103,7 +103,7 @@ test("the installer stamps a semver, not a git sha", () => {
 test("install merges permission rules into settings.json, uninstall removes only those", () => {
   const d = project();
   mkdirSync(join(d, ".claude"), { recursive: true });
-  writeFileSync(join(d, ".claude/settings.json"), JSON.stringify({ permissions: { allow: ["Bash(git:*)"] }, theme: "x" }));
+  writeFileSync(join(d, ".claude/settings.json"), JSON.stringify({ permissions: { allow: ["Bash(git:*)"], deny: ["Bash(rm -rf /)", "Read(.env)"] }, theme: "x" }));
   run(d, ["--target", "claude"]);
   assert.deepEqual(JSON.parse(readFileSync(join(d, ".claude/settings.json"), "utf8")).permissions.allow, ["Bash(git:*)"]); // opt-in
   run(d, ["--target", "claude", "--permissions"]);
@@ -112,9 +112,29 @@ test("install merges permission rules into settings.json, uninstall removes only
   assert.equal(s.theme, "x");
   assert.ok(s.permissions.allow.includes("Bash(git:*)"));
   assert.equal(s.permissions.allow.filter((r) => r === "Bash(bash .dm/lib/dm-board.sh:*)").length, 1);
+  assert.equal(s.permissions.deny.filter((r) => r === "Read(.env)").length, 1);
+  for (const r of ["Bash(git commit *--no-verify*)", "Bash(git config *core.hooksPath*)", "Bash(git push *--force)", "Edit(.dm-hooks/**)", "Write(.dm/lib/**)"]) {
+    assert.ok(s.permissions.deny.includes(r), r);
+  }
+  assert.ok(s.permissions.deny.includes("Bash(rm -rf /)"), "a user's own deny rule survives the merge");
   run(d, ["uninstall", "--target", "claude"]);
   const after = JSON.parse(readFileSync(join(d, ".claude/settings.json"), "utf8"));
   assert.deepEqual(after.permissions.allow, ["Bash(git:*)"]);
+  assert.deepEqual(after.permissions.deny, ["Bash(rm -rf /)", "Read(.env)"], "a deny rule the user had before install is kept");
+});
+
+test("deny rules never block --force-with-lease nor a normal push or commit", () => {
+  // Same matching as Claude Code for these shapes: `*` is any text, a trailing ` *` also matches nothing.
+  const rules = readFileSync(join(ROOT, "src/permissions-deny.txt"), "utf8").split("\n")
+    .filter((l) => l.startsWith("Bash(")).map((l) => l.slice(5, -1));
+  const re = (p) => new RegExp("^" + p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/ \*$/, "( .*)?").replace(/\*/g, ".*") + "$");
+  const denied = (cmd) => rules.some((p) => re(p).test(cmd));
+  for (const ok of ["git push --force-with-lease origin feature/s01-x/t01-y", "git push -u origin feat/s04-bounded-fix-loop", "git commit -m 'fix: x'", "git config user.name t"]) {
+    assert.equal(denied(ok), false, ok);
+  }
+  for (const no of ["git push --force origin next", "git push origin next -f", "git commit --no-verify -m x", "git commit -n -m x", "git push --no-verify", "git config core.hooksPath /dev/null", "git -c core.hooksPath=/dev/null commit -m x", "security find-generic-password -s x -w", "cat .env.local"]) {
+    assert.equal(denied(no), true, no);
+  }
 });
 
 test("dm-port is stable per directory, distinct across directories, and off the dev ports", () => {

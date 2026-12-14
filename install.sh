@@ -17,7 +17,8 @@ set -euo pipefail
 #   ./install.sh uninstall [--target …]  Retire ce que l'install a posé (manifeste), rien d'autre
 #   --profile full|framing|delivery    Sous-ensemble de commandes (défaut : full)
 #   --dry-run                          Avec uninstall : liste sans supprimer
-#   --permissions                      Pose les règles de permission Claude (opt-in) : plus d'approbation sur les scripts .dm/lib
+#   --permissions                      Pose les règles de permission Claude (opt-in) : plus d'approbation sur les scripts .dm/lib,
+#                                      et règles de refus (secrets, --no-verify, hooksPath, force push, écriture des portes)
 #   --hooks                            Pose les git hooks d'enforcement (opt-in, réversible)
 #   --force                            Écrase aussi les templates modifiés localement
 #
@@ -166,32 +167,56 @@ copy_tooling_claude() {
 # Permissions Claude : les commandes appellent `bash .dm/lib/*.sh` et écrivent dans docs/, .dm/.
 # Sans règle, chaque appel redemande une approbation. Opt-in (--permissions) : on fusionne src/permissions.txt dans
 # <dest>/settings.json (idempotent, rien d'autre touché). Sans jq : on affiche quoi ajouter.
-permission_rules_json() { grep -v '^#' "$SRC/permissions.txt" | grep -v '^$' | jq -R . | jq -s .; }
+# src/permissions.txt → permissions.allow ; src/permissions-deny.txt → permissions.deny (règles de refus,
+# évaluées avant allow : secrets locaux, contournement des hooks, réécriture des scripts de porte).
+permission_rules_json() { grep -v '^#' "$1" | grep -v '^$' | jq -R . | jq -s .; }
+PERMISSION_LISTS="allow:permissions.txt deny:permissions-deny.txt"
 install_permissions() {
-  local settings="$1/settings.json" rules tmp
+  local settings="$1/settings.json" added="$1/.dm-permissions" rules tmp pair key file
   [ "$PERMS" = 1 ] && [ -f "$SRC/permissions.txt" ] || return 0
   if ! command -v jq >/dev/null 2>&1; then
-    echo "⚠  jq absent — permissions non posées. Ajoute à permissions.allow de $settings :"
-    grep -v '^#' "$SRC/permissions.txt" | grep -v '^$' | sed 's/^/     /'
+    for pair in $PERMISSION_LISTS; do
+      key="${pair%%:*}"; file="$SRC/${pair#*:}"
+      [ -f "$file" ] || continue
+      echo "⚠  jq absent — permissions non posées. Ajoute à permissions.$key de $settings :"
+      grep -v '^#' "$file" | grep -v '^$' | sed 's/^/     /'
+    done
     return 0
   fi
   [ -f "$settings" ] || echo '{}' > "$settings"
-  rules="$(permission_rules_json)"; tmp="$(mktemp)"
-  if jq --argjson r "$rules" '.permissions.allow = ((.permissions.allow // []) + $r | unique)' "$settings" > "$tmp"; then
-    mv "$tmp" "$settings"
-  else
-    rm -f "$tmp"; echo "⚠  $settings illisible (JSON invalide ?) — permissions non posées."
-  fi
+  for pair in $PERMISSION_LISTS; do
+    key="${pair%%:*}"; file="$SRC/${pair#*:}"
+    [ -f "$file" ] || continue
+    rules="$(permission_rules_json "$file")"; tmp="$(mktemp)"
+    # Only the rules driven adds are recorded: uninstall never takes away one the user already had.
+    jq -r --arg k "$key" --argjson r "$rules" '($r - (.permissions[$k] // []))[] | "\($k)\t\(.)"' "$settings" >> "$added" 2>/dev/null || :
+    if jq --arg k "$key" --argjson r "$rules" '.permissions[$k] = ((.permissions[$k] // []) + $r | unique)' "$settings" > "$tmp"; then
+      mv "$tmp" "$settings"
+    else
+      rm -f "$tmp"; echo "⚠  $settings illisible (JSON invalide ?) — permissions non posées."; return 0
+    fi
+  done
 }
 remove_permissions() {
-  local settings="$1/settings.json" rules tmp
-  [ -f "$settings" ] && [ -f "$SRC/permissions.txt" ] && command -v jq >/dev/null 2>&1 || return 0
-  rules="$(permission_rules_json)"; tmp="$(mktemp)"
-  if jq --argjson r "$rules" 'if .permissions.allow then .permissions.allow -= $r else . end' "$settings" > "$tmp"; then
-    mv "$tmp" "$settings"
-  else
-    rm -f "$tmp"
-  fi
+  local settings="$1/settings.json" added="$1/.dm-permissions" rules tmp pair key
+  [ -f "$settings" ] && command -v jq >/dev/null 2>&1 || return 0
+  for pair in $PERMISSION_LISTS; do
+    key="${pair%%:*}"
+    if [ -f "$added" ]; then
+      rules="$(awk -F '\t' -v k="$key" '$1 == k { print $2 }' "$added" | jq -R . | jq -s .)"
+    elif [ "$key" = allow ] && [ -f "$SRC/permissions.txt" ]; then
+      rules="$(permission_rules_json "$SRC/permissions.txt")" # install older than the record: allow rules only
+    else
+      continue
+    fi
+    tmp="$(mktemp)"
+    if jq --arg k "$key" --argjson r "$rules" 'if .permissions[$k] then .permissions[$k] -= $r else . end' "$settings" > "$tmp"; then
+      mv "$tmp" "$settings"
+    else
+      rm -f "$tmp"
+    fi
+  done
+  rm -f "$added"
 }
 
 # Codex : transforme via le build Node → .codex/skills.

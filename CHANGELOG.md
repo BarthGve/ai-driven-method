@@ -12,6 +12,11 @@ l'interface d'installation, le patch jamais.
   « Stop diagnosis » et `/dm-execute` s'arrête sans relancer l'implementer ni toucher au board ;
   le mainteneur relance en ajoutant la ligne `Arbitration: retry` au fichier de revue.
   `/dm-orchestrator` garde sa limite de 2 par conduite, sous ce plafond.
+- Règles de refus posées par `install.sh --permissions` (`src/permissions-deny.txt` →
+  `permissions.deny`, retirées par `uninstall`) : lecture de `.env` et `.env.*`, Trousseau
+  (`security find-*-password`, `dump-keychain`), `git commit/push --no-verify`, `core.hooksPath`,
+  `git push --force` (`--force-with-lease` reste permis), écriture dans `.dm/lib/` et `.dm-hooks/`.
+  Elles visent la forme usuelle d'une commande, pas un contournement délibéré (voir `DOC.md`).
 - Fermeture des Issues : `/dm-ship` ferme l'Issue du ticket après la fusion prouvée (son
   statut reste `test`), `/dm-release` ferme l'US livrée (`dm-board.sh issue-close`). La
   colonne « Sub-issues progress » du board, qui compte les sous-issues fermées, suit enfin la
