@@ -53,6 +53,16 @@ test("not a ticket branch, no source change, or `none`: no run, success", () => 
   assert.match(run(repo("none")).stdout, /no mutation tool \(Checks: none\)/);
 });
 
+test("no AGENTS.md on the base: warning, and the PR's own copy is not used", () => {
+  const r = repo("exit 1");
+  execFileSync("git", ["rm", "-q", "--cached", "AGENTS.md"], { cwd: r.d });
+  execFileSync("git", ["commit", "-qm", "x"], { cwd: r.d });
+  const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: r.d, encoding: "utf8" }).trim();
+  const out = run({ d: r.d, base });
+  assert.equal(out.status, 0);
+  assert.match(out.stdout, /no AGENTS\.md on the base branch/);
+});
+
 test("no row warns and passes; a placeholder fails", () => {
   const none = run(repo(undefined));
   assert.equal(none.status, 0);

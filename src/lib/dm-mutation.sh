@@ -4,7 +4,8 @@
 # Usage: dm-mutation.sh --base <rev> --branch <head branch>
 # The command gets $DM_MUTATE_FILES (changed source files, comma-separated) and $MUTATION_MIN_SCORE, and must
 # exit non-zero below that score and print the surviving mutants. Row `none` = the stack has no mutation tool.
-# The row is read from the base branch's AGENTS.md when it has one: the PR does not choose its own judge.
+# The row is read from the base branch's AGENTS.md only, never the PR's: the PR does not choose its own judge.
+# Other branches (framing docs, Quick Fix, release) are not measured: mutation judges ticket code.
 set -euo pipefail
 
 base="" branch=""
@@ -22,7 +23,10 @@ case "$branch" in
   *) echo "dm-mutation: $branch is not a ticket branch — no mutation run."; exit 0 ;;
 esac
 
-agents="$(git show "$base:AGENTS.md" 2>/dev/null || cat AGENTS.md 2>/dev/null || true)"
+if ! agents="$(git show "$base:AGENTS.md" 2>/dev/null)"; then
+  echo "::warning::no AGENTS.md on the base branch — mutation not measured (the PR's own copy is never used)."
+  exit 0
+fi
 cmd="$(printf '%s\n' "$agents" | awk -F'|' '$2 ~ /^[[:space:]]*mutation[[:space:]]*$/ { print $4; exit }' \
   | sed -E 's/^[[:space:]]*`?//; s/`?[[:space:]]*$//')"
 case "$cmd" in
