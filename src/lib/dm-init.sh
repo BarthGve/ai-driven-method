@@ -179,16 +179,21 @@ enable_wiki() {
   fi
 }
 
-# Workflows run locally (hooks), never on GitHub: switch Actions off on the repo (idempotent)
-# and drop the dm-gate.yml that earlier dm-init versions copied in.
-disable_actions() {
-  if [ -f .github/workflows/dm-gate.yml ]; then
-    git rm -q -f .github/workflows/dm-gate.yml 2>/dev/null || rm -f .github/workflows/dm-gate.yml
-    echo "dm-init: removed .github/workflows/dm-gate.yml — commit the removal" >&2
+# The server gate: copy the shipped workflow (never overwrite a local edit) and switch Actions on —
+# older dm-init versions switched it off, and a required check that never runs leaves every PR waiting.
+install_ci_gate() {
+  local src=.dm/lib/dm-gate.yml dst=.github/workflows/dm-gate.yml
+  if [ ! -f "$src" ]; then
+    warn "$src missing (rerun install.sh init) — CI gate not installed"
+  elif [ ! -f "$dst" ]; then
+    mkdir -p .github/workflows && cp "$src" "$dst"
+    echo "dm-init: added $dst — commit it" >&2
+  elif ! cmp -s "$src" "$dst"; then
+    warn "$dst differs from the shipped $src — left as is; compare them"
   fi
   [ "$CREATE_REMOTE" -eq 1 ] && git remote get-url origin >/dev/null 2>&1 || return 0
-  gh api -X PUT "repos/${OWNER}/${REPO_NAME}/actions/permissions" -F enabled=false >/dev/null \
-    || warn "failed to disable GitHub Actions on ${OWNER}/${REPO_NAME} — workflows may consume compute; disable them in Settings → Actions"
+  gh api -X PUT "repos/${OWNER}/${REPO_NAME}/actions/permissions" -F enabled=true >/dev/null \
+    || warn "failed to enable GitHub Actions on ${OWNER}/${REPO_NAME} — the required 'gate' check will never run; enable Actions in Settings → Actions"
 }
 
 protect_branch() {
@@ -197,8 +202,8 @@ protect_branch() {
     -H "Accept: application/vnd.github+json" \
     --input - >/dev/null <<JSON
 {
-  "required_status_checks": null,
-  "enforce_admins": $([ "$branch" = main ] && echo true || echo false),
+  "required_status_checks": { "strict": false, "contexts": ["gate"] },
+  "enforce_admins": true,
   "required_pull_request_reviews": {
     "required_approving_review_count": 0
   },
@@ -377,7 +382,7 @@ cmd_run() {
   ensure_next_branch
   if [ "$CREATE_REMOTE" -eq 1 ]; then
     enable_wiki
-    disable_actions
+    install_ci_gate
     apply_rulesets
   else
     echo "dm-init: --no-remote — skip wiki enable, branch protection, and rulesets (no gh api)" >&2

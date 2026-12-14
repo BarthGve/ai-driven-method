@@ -256,7 +256,14 @@ Deny rules match the command text the agent writes (Claude Code splits `&&`, `;`
 - **pre-commit** — no **code** on `feature/<story>/<ticket>` without `validated: yes` plan; when `.dm/config.json` exists, child must be `ready` or `in progress`. Docs-only always allowed. Story framing branches are docs-only.
 - **pre-push** — only `next` may update `main`; ticket branches need `Ship allowed: yes` before landing on `next`.
 
-So plan, ready, and review gates hold on Claude, Codex and Grok alike — enforcement lives in the repo, not the harness. The `pre-push` hook also enforces the product doc on ticket merges and the VERSION bump + changelog on release (`next` → `main`); no CI workflow is installed and `/dm-init` disables GitHub Actions on the repo.
+So plan, ready, and review gates hold on Claude, Codex and Grok alike — enforcement lives in the repo, not the harness. The `pre-push` hook also enforces the product doc on ticket merges and the VERSION bump + changelog on release (`next` → `main`); the same `pre-push` runs on GitHub for every PR (below), so a skipped hook does not skip the gate.
+
+### Server gate (`.github/workflows/dm-gate.yml`, posed by `/dm-init`)
+
+- **gate** (bash + git, ~30 s, required on `main` and `next`): `dm-gate.sh pre-push` fed the PR refs, run from the **base** branch's `.dm/lib` so a PR cannot loosen it; gitleaks on the PR commits only (pinned binary, checksum checked).
+- **tests** (≤ 10 min): only when the PR touches more than `docs/**`, after `gate` passed; installs from the lockfile (npm or pnpm) and runs the `full` command of the AGENTS.md Checks table. Another stack: edit this job.
+- Budget: `pull_request` only, `cancel-in-progress`, two jobs, no matrix. Estimate: a ticket PR runs 1 to 3 times, about 1 min of gate + the suite's time each; a docs PR about 30 s. At 20 ticket PRs a month with a 3-min suite: roughly 20 × 2 × 4 ≈ 160 min, under 10 % of the 2,000 free minutes of a private repo. Measure it on the first month (`gh api repos/<owner>/<repo>/actions/runs`).
+- Known limit: a PR can edit `.github/workflows/dm-gate.yml` itself. Review workflow changes by hand; a stricter setup (`pull_request_target` for the gate) is the maintainer's call.
 
 ## Provenance
 
