@@ -36,6 +36,8 @@ test("workflow: Semgrep pinned by digest, base-branch rules, PR findings only, t
   assert.match(WF, /git checkout "\$BASE_SHA" -- \.dm\/lib\/dm-semgrep\.yml/);
   assert.match(WF, /--config \.dm\/lib\/dm-semgrep\.yml --error --metrics=off/);
   assert.match(WF, /--baseline-commit "\$BASE_SHA"/);
+  assert.match(WF, /rm -f \.semgrepignore\n\s+git checkout "\$BASE_SHA" -- \.semgrepignore/, "ignore file from the base");
+  assert.match(WF, /--exclude \.dm\/lib \\/, "only the driven scripts are excluded");
   assert.match(WF, /AUDIT_LEVEL: high/);
   assert.match(WF, /pnpm audit --prod --audit-level "\$AUDIT_LEVEL"/);
   assert.match(WF, /npm audit --omit=dev --audit-level="\$AUDIT_LEVEL"/);
