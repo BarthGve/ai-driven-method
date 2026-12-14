@@ -1,0 +1,90 @@
+# dm-semgrep — the driven security rules run by the CI gate (Semgrep, MIT engine; these rules are ours, MIT).
+# Typical holes of generated web code: untrusted data into HTML, code, SQL or a shell. Each finding blocks the
+# PR. A false positive is silenced on its line with `// nosemgrep: <rule-id>` and a reason the reviewer reads.
+# Local equivalent: semgrep scan --config .dm/lib/dm-semgrep.yml --error <paths>
+rules:
+  - id: dm-html-sink
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Untrusted value written as HTML. Use textContent, a framework binding or a sanitizer.
+    patterns:
+      - pattern-either:
+          - pattern: $EL.innerHTML = $X
+          - pattern: $EL.outerHTML = $X
+          - pattern: $EL.insertAdjacentHTML($POS, $X)
+          - pattern: document.write($X)
+          - pattern: document.writeln($X)
+          - pattern: "<$TAG dangerouslySetInnerHTML={{__html: $X}} />"
+      - pattern-not: $EL.innerHTML = "..."
+      - pattern-not: $EL.outerHTML = "..."
+      - pattern-not: $EL.insertAdjacentHTML($POS, "...")
+      - pattern-not: document.write("...")
+
+  - id: dm-code-eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Dynamic code execution. Never evaluate a string built at runtime.
+    patterns:
+      - pattern-either:
+          - pattern: eval($X)
+          - pattern: new Function(...)
+          - pattern: setTimeout($A + $B, ...)
+          - pattern: setTimeout(`...${$X}...`, ...)
+          - pattern: setInterval($A + $B, ...)
+          - pattern: setInterval(`...${$X}...`, ...)
+      - pattern-not: eval("...")
+
+  - id: dm-sql-concat
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: SQL built by concatenation or interpolation. Pass values as query parameters.
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$Q(`...${$X}...`, ...)
+          - pattern: $DB.$Q($A + $B, ...)
+      - metavariable-regex:
+          metavariable: $Q
+          regex: ^(query|execute|raw|run|all|get|prepare|\$queryRawUnsafe|\$executeRawUnsafe)$
+      - metavariable-regex:
+          metavariable: $DB
+          regex: ^(?!(cp|childProcess|child_process|subprocess)$)
+
+  - id: dm-shell-concat
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Shell command built from a value. Use execFile/spawn with an argument array.
+    pattern-either:
+      - pattern: $CP.exec("..." + $X, ...)
+      - pattern: $CP.exec(`...${$X}...`, ...)
+      - pattern: $CP.execSync("..." + $X, ...)
+      - pattern: $CP.execSync(`...${$X}...`, ...)
+      - pattern: exec("..." + $X, ...)
+      - pattern: exec(`...${$X}...`, ...)
+      - pattern: execSync("..." + $X, ...)
+      - pattern: execSync(`...${$X}...`, ...)
+      - pattern: '$CP.spawn($C, $ARGS, {..., shell: true, ...})'
+
+  - id: dm-py-sql-concat
+    languages: [python]
+    severity: ERROR
+    message: SQL built by concatenation, formatting or an f-string. Pass values as query parameters.
+    pattern-either:
+      - pattern: $C.execute("..." + $X, ...)
+      - pattern: $C.execute("..." % $X, ...)
+      - pattern: $C.execute("...".format(...), ...)
+      - pattern: $C.execute(f"...", ...)
+      - pattern: $C.executemany(f"...", ...)
+
+  - id: dm-py-shell
+    languages: [python]
+    severity: ERROR
+    message: Shell command from a value. Use subprocess.run with an argument list and shell=False.
+    pattern-either:
+      - patterns:
+          - pattern: subprocess.$F($CMD, ..., shell=True, ...)
+          - pattern-not: subprocess.$F("...", ..., shell=True, ...)
+      - patterns:
+          - pattern: os.system($CMD)
+          - pattern-not: os.system("...")
+      - pattern: eval(...)
+      - pattern: exec(...)

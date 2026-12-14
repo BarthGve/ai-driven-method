@@ -83,10 +83,30 @@ jobs:
     if: needs.gate.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # Dependency audit threshold (low | moderate | high | critical), runtime dependencies only. Set by /dm-architect.
+      AUDIT_LEVEL: high
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      # Semgrep engine pinned by image digest (1.189.0); rules versioned in .dm/lib, taken from the base branch.
+      # --baseline-commit: only findings the PR introduces block it.
+      - name: Static security scan (Semgrep on the PR diff)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if git cat-file -e "$BASE_SHA:.dm/lib/dm-semgrep.yml" 2>/dev/null; then
+            git checkout "$BASE_SHA" -- .dm/lib/dm-semgrep.yml
+          fi
+          docker run --rm -v "$PWD:/src" -w /src \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src \
+            semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40 \
+            semgrep scan --config .dm/lib/dm-semgrep.yml --error --metrics=off --exclude .dm \
+              --baseline-commit "$BASE_SHA"
 
       # Node projects with npm or pnpm only. Another stack or manager: replace these three steps with its setup and install.
       - name: Package manager from the lockfile
@@ -107,6 +127,15 @@ jobs:
           case "$PM" in
             pnpm) pnpm install --frozen-lockfile ;;
             npm)  npm ci ;;
+          esac
+
+      - name: Dependency audit (runtime dependencies, AUDIT_LEVEL and above)
+        env:
+          PM: ${{ steps.pm.outputs.pm }}
+        run: |
+          case "$PM" in
+            pnpm) pnpm audit --prod --audit-level "$AUDIT_LEVEL" ;;
+            npm)  npm audit --omit=dev --audit-level="$AUDIT_LEVEL" ;;
           esac
 
       - name: full check (AGENTS.md, Checks table)
