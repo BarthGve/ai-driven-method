@@ -111,5 +111,6 @@ says. A presentation-only task reports visual evidence instead.
 - No known test command → discover it from `package.json` scripts, `pyproject.toml` / `pytest.ini`, `Makefile` or CI config. Never invent a runner.
 - The new test passes immediately → it doesn't test the new behavior. Rewrite the test, not the code.
 - The tests can't run → stop and report. Never "skip testing just this once".
+- A review finding keeps coming back → report it as a blocker. Fixes after review are bounded at 5 refused rounds per ticket (`dm-gate.sh rounds-ok`), then the maintainer arbitrates.
 - The test is flaky → fix the flakiness first; a flaky test guards nothing.
 - The behavior is only reachable through a replaced boundary → push the rule down into a unit you can test directly, and test it there.

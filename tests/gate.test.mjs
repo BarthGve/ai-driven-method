@@ -422,3 +422,32 @@ test("no GitHub Actions workflow ships; dm-init disables Actions on the repo", (
   assert.match(init, /actions\/permissions" -F enabled=false/);
   assert.doesNotMatch(init, /cp .*\.github\/workflows/);
 });
+
+// Bounded fix loop (s04): refused rounds since the last `Arbitration: retry`.
+const no = (n) => Array.from({ length: n }, (_, i) => `## Round ${i + 1}\nShip allowed: no\n`).join("");
+const roundsOk = (body) => {
+  const d = repo();
+  if (body !== null) {
+    mkdirSync(join(d, "docs/reviews/s01-x"), { recursive: true });
+    writeFileSync(join(d, "docs/reviews/s01-x/t01-y.md"), body);
+  }
+  return () => runGate(d, ["rounds-ok", "s01-x/t01-y"]);
+};
+
+test("rounds-ok: 4 refused rounds pass, 5 stop with the diagnosis pointer", () => {
+  assert.equal(roundsOk(no(4))(), "");
+  assert.throws(roundsOk(no(5)), (e) => /5 refused rounds, limit 5/.test(e.stderr) && /Stop diagnosis/.test(e.stderr));
+});
+
+test("rounds-ok: a yes round in between does not count", () => {
+  assert.equal(roundsOk(no(2) + "## Round 3\nShip allowed: yes\n" + no(2))(), "");
+});
+
+test("rounds-ok: Arbitration: retry resets the count", () => {
+  assert.equal(roundsOk(no(5) + "Arbitration: retry\n" + no(4))(), "");
+  assert.throws(roundsOk(no(5) + "Arbitration: retry\n" + no(5)));
+});
+
+test("rounds-ok: no review file passes", () => {
+  assert.equal(roundsOk(null)(), "");
+});

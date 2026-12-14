@@ -25,3 +25,7 @@ Classify each issue: critical / major / minor (severity scale in the quality-bar
 Before the verdict, list what you could NOT verify and why — screens never rendered, flows never run, third parties only ever mocked — and name the gestures a human should make instead. Silence there reads as "everything was checked", which is never true.
 
 End the round with the exact verdict lines of the quality-bar severity scale.
+
+## Stop diagnosis
+
+The fix loop is bounded at 5 refused rounds per ticket, counted since the file's last `Arbitration: retry` line (the limit of `dm-gate.sh rounds-ok`). If your verdict is `Ship allowed: no` and brings that count to 5, add before the verdict a `### Stop diagnosis` section: the recurring findings from round to round, your blocking hypothesis (what the implementer fails to fix and why), and the decision expected from the maintainer. `/dm-execute` will then stop. Never start a line with `Ship allowed:` or `Arbitration:` outside the verdict: the gate counts them.
