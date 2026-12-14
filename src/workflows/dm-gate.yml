@@ -47,6 +47,7 @@ jobs:
           fi
           # A PR must not loosen the gate that judges it: run the base branch's copy of the scripts.
           if git cat-file -e "$BASE_SHA:.dm/lib/dm-gate.sh" 2>/dev/null; then
+            rm -rf .dm/lib # files the PR added there must not survive next to the base copy
             git checkout "$BASE_SHA" -- .dm/lib
           else
             echo "::warning::no .dm/lib/dm-gate.sh on $BASE_REF yet — this first run uses the PR's own copy"

@@ -1,7 +1,7 @@
 // s08: dm-deps against a fake registry (no network).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -48,7 +48,7 @@ function repo(files) {
   git("add", "-A");
   git("commit", "-qm", "base");
   git("checkout", "-q", "-b", "feature/s01-x/t01-y");
-  for (const [f, c] of Object.entries(files)) writeFileSync(join(d, f), c);
+  for (const [f, c] of Object.entries(files)) { mkdirSync(dirname(join(d, f)), { recursive: true }); writeFileSync(join(d, f), c); }
   git("add", "-A");
   return d;
 }
@@ -113,6 +113,33 @@ test("local deps are skipped; --staged reads the index", async () => {
   writeFileSync(join(d, "package.json"), JSON.stringify({ dependencies: { "left-pad": "^1", "lefft-pad": "^1" } }));
   assert.equal((await run(d, {}, "--staged")).status, 0, "unstaged typo not in the commit");
   assert.equal((await run(d)).status, 1, "working tree has it");
+});
+
+test("a new dependency from git, a URL or another index fails; an old one does not", async () => {
+  const d = repo({
+    "package.json": JSON.stringify({ dependencies: { "left-pad": "^1", gh: "user/repo#main", tar: "https://x.test/a.tgz" } }),
+    "requirements.txt": "requests==2.0\n--extra-index-url https://evil.test/simple\nfoo @ https://evil.test/foo.whl\n-e git+https://x.test/r.git#egg=r\n-e ./local\n",
+  });
+  const r = await run(d);
+  assert.equal(r.status, 1);
+  for (const what of [/remote:npm gh → user\/repo#main/, /remote:npm tar → https/, /remote:pip --extra-index-url/, /remote:pip foo @ https/, /remote:pip -e git\+/]) {
+    assert.match(r.out, what);
+  }
+  assert.doesNotMatch(r.out, /local/);
+});
+
+test("requirements includes are followed; poetry dev and subtables, Pipfile and setup.cfg are read", async () => {
+  const d = repo({
+    "requirements.txt": "requests==2.0\n-r requirements/extra.in\n",
+    "requirements/extra.in": "ghost-a\n",
+    "pyproject.toml": '[tool.poetry.dev-dependencies]\nghost-b = "^1"\n[tool.poetry.dependencies.ghost-c]\nversion = "^1"\n[project]\ndependencies = [\n  "requests[socks]>=2",\n  "ghost-d",\n]\n',
+    Pipfile: '[packages]\nghost-e = "*"\nmine = { path = "." }\n',
+    "setup.cfg": "[options]\ninstall_requires =\n    ghost-f>=1\n    requests\n",
+  });
+  const r = await run(d);
+  assert.equal(r.status, 1);
+  for (const n of ["a", "b", "c", "d", "e", "f"]) assert.match(r.out, new RegExp(`FAIL pypi:ghost-${n} `), n);
+  assert.doesNotMatch(r.out, /pypi:mine|pypi:requests/);
 });
 
 test("registry unreachable: warning locally, failure in CI", async () => {
