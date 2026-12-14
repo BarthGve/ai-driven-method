@@ -22,6 +22,7 @@ Written by: <maintainer | agent, reviewed by maintainer>
 - **size:** <XS|S|M|L|XL>
 - **estimate:** <N.N>d   <!-- multiples of 0.5 -->
 - **depends on:** <none | other ticket ids>
+- **new dependencies:** <none | name — why it is needed, who maintains it, the alternative weighed>
 - **scope:** <one execute/review/ship slice>
 
 Tasks:

@@ -1,0 +1,137 @@
+// s08: dm-deps against a fake registry (no network).
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const DEPS = join(ROOT, "src/lib/dm-deps.sh");
+const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString();
+
+// npm: /<name>; PyPI: /pypi/<name>/json. Unknown → 404.
+const NPM = {
+  "left-pad": { time: { created: daysAgo(3000) }, repository: { url: "git+https://github.com/left-pad/left-pad.git" } },
+  "@scope/tool": { time: { created: daysAgo(400) }, repository: "https://gitlab.com/scope/tool" },
+  "fresh-pkg": { time: { created: daysAgo(2) }, repository: { url: "https://github.com/x/fresh" } },
+  "no-repo": { time: { created: daysAgo(900) } },
+};
+const PYPI = {
+  requests: { info: { project_urls: { Source: "https://github.com/psf/requests" } }, releases: { "0.2": [{ upload_time_iso_8601: daysAgo(5000) }] } },
+  "brand-new": { info: { project_urls: {} }, releases: { "0.1": [{ upload_time_iso_8601: daysAgo(1) }] } },
+};
+let server, url;
+before(async () => {
+  server = createServer((req, res) => {
+    const p = decodeURIComponent(req.url.slice(1));
+    const m = p.match(/^pypi\/([^/]+)\/json$/);
+    const body = m ? PYPI[m[1]] : NPM[p];
+    res.writeHead(body ? 200 : 404, { "content-type": "application/json" });
+    res.end(JSON.stringify(body ?? { error: "not found" }));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  url = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => server.close());
+
+function repo(files) {
+  const d = mkdtempSync(join(tmpdir(), "dm-deps-"));
+  const git = (...a) => execFileSync("git", a, { cwd: d, stdio: "pipe" });
+  git("init", "-q", "-b", "next");
+  git("config", "user.email", "t@t");
+  git("config", "user.name", "t");
+  writeFileSync(join(d, "package.json"), JSON.stringify({ dependencies: { "left-pad": "^1" } }));
+  writeFileSync(join(d, "requirements.txt"), "requests==2.0\n");
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  git("checkout", "-q", "-b", "feature/s01-x/t01-y");
+  for (const [f, c] of Object.entries(files)) writeFileSync(join(d, f), c);
+  git("add", "-A");
+  return d;
+}
+// Async run: the fake registry lives in this process, so the child must not block the event loop.
+const run = (d, extraEnv = {}, ...a) => new Promise((resolve) => {
+  const p = spawn("bash", [DEPS, ...a], { cwd: d, env: { ...process.env, CI: "", NPM_REGISTRY: url, PYPI_URL: url, ...extraEnv } });
+  let out = "";
+  p.stdout.on("data", (b) => (out += b));
+  p.stderr.on("data", (b) => (out += b));
+  p.on("close", (status) => resolve({ status, out }));
+});
+
+test("no dependency added → ok", async () => {
+  const r = await run(repo({}));
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /no dependency added/);
+});
+
+test("an existing, old package with a source repository passes (npm alias and scoped name)", async () => {
+  const d = repo({ "package.json": JSON.stringify({ dependencies: { "left-pad": "^1", "@scope/tool": "^2", pad: "npm:left-pad@^1" } }) });
+  const r = await run(d);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /ok {3}npm:@scope\/tool/);
+});
+
+test("an invented package fails", async () => {
+  const r = await run(repo({ "package.json": JSON.stringify({ dependencies: { "left-pad": "^1", "lefft-pad": "^1" } }) }));
+  assert.equal(r.status, 1);
+  assert.match(r.out, /FAIL npm:lefft-pad \(package\.json\): no such package/);
+});
+
+test("a package first released less than N days ago fails; --min-age moves the line", async () => {
+  const d = repo({ "package.json": JSON.stringify({ dependencies: { "left-pad": "^1", "fresh-pkg": "^1" } }) });
+  const r = await run(d);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /FAIL npm:fresh-pkg .*2 day\(s\) ago < 7/);
+  assert.equal((await run(d, {}, "--min-age", "1")).status, 0);
+  assert.equal((await run(d, { DEPS_MIN_AGE_DAYS: "1" })).status, 0);
+});
+
+test("no source repository is a warning, not a failure", async () => {
+  const r = await run(repo({ "package.json": JSON.stringify({ dependencies: { "left-pad": "^1", "no-repo": "^1" } }) }));
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /WARN npm:no-repo .*no source repository/);
+});
+
+test("Python: requirements and pyproject (project, optional, poetry), normalized names", async () => {
+  const d = repo({
+    "requirements.txt": "requests==2.0\nBrand_New>=0.1  # new\n",
+    "pyproject.toml": '[project]\nname = "x"\ndependencies = [\n  "requests>=2",\n  "ghost-lib",\n]\n[tool.poetry.dependencies]\npython = "^3.11"\n',
+  });
+  const r = await run(d);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /FAIL pypi:brand-new \(requirements\.txt\): first released/);
+  assert.match(r.out, /FAIL pypi:ghost-lib \(pyproject\.toml\): no such package/);
+  assert.doesNotMatch(r.out, /pypi:python|pypi:requests/);
+});
+
+test("local deps are skipped; --staged reads the index", async () => {
+  const d = repo({ "package.json": JSON.stringify({ dependencies: { "left-pad": "^1", mine: "file:../mine", ws: "workspace:*" } }) });
+  assert.equal((await run(d)).status, 0);
+  writeFileSync(join(d, "package.json"), JSON.stringify({ dependencies: { "left-pad": "^1", "lefft-pad": "^1" } }));
+  assert.equal((await run(d, {}, "--staged")).status, 0, "unstaged typo not in the commit");
+  assert.equal((await run(d)).status, 1, "working tree has it");
+});
+
+test("registry unreachable: warning locally, failure in CI", async () => {
+  const d = repo({ "package.json": JSON.stringify({ dependencies: { "left-pad": "^1", other: "^1" } }) });
+  const off = { NPM_REGISTRY: "http://127.0.0.1:9", PYPI_URL: "http://127.0.0.1:9" };
+  const local = await run(d, off);
+  assert.equal(local.status, 0);
+  assert.match(local.out, /WARN npm:other .*registry unreachable/);
+  assert.equal((await run(d, { ...off, CI: "true" })).status, 1);
+});
+
+test("wiring: CI gate, implementer, quality-bar, plan template, permissions", () => {
+  const wf = readFileSync(join(ROOT, "src/workflows/dm-gate.yml"), "utf8");
+  assert.match(wf, /DEPS_MIN_AGE_DAYS: 7/);
+  assert.match(wf, /bash \.dm\/lib\/dm-deps\.sh --base "\$BASE_SHA"/);
+  assert.match(readFileSync(join(ROOT, "src/agents/implementer.md"), "utf8"), /bash \.dm\/lib\/dm-deps\.sh --staged/);
+  const qb = readFileSync(join(ROOT, "src/skills/quality-bar/SKILL.md"), "utf8");
+  assert.match(qb, /`dm-deps` failure is \*\*critical\*\*/);
+  assert.match(qb, /dependency the plan does not name and justify is \*\*major\*\*/);
+  assert.match(readFileSync(join(ROOT, "src/templates/plan.md"), "utf8"), /\*\*new dependencies:\*\*/);
+  assert.match(readFileSync(join(ROOT, "src/permissions.txt"), "utf8"), /^Bash\(bash \.dm\/lib\/dm-deps\.sh:\*\)$/m);
+});
