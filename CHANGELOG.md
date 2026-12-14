@@ -17,6 +17,11 @@ l'interface d'installation, le patch jamais.
   (`security find-*-password`, `dump-keychain`), `git commit/push --no-verify`, `core.hooksPath`,
   `git push --force` (`--force-with-lease` reste permis), écriture dans `.dm/lib/` et `.dm-hooks/`.
   Elles visent la forme usuelle d'une commande, pas un contournement délibéré (voir `DOC.md`).
+- Oracle scellé : section `## Oracle` du gabarit de plan (tests d'acceptation, ligne `Written by:`) et
+  `.dm/lib/dm-oracle.sh seal <story>`, appelé par `/dm-plan` à la validation, qui écrit
+  `oracle: sha256:<clé>` dans l'en-tête du plan. `dm-gate.sh plan-validated` refuse un plan validé qui
+  déclare un oracle sans le sceller ; un plan sans section `## Oracle` reste accepté. La vérification
+  au commit viendra avec s06.
 - Fermeture des Issues : `/dm-ship` ferme l'Issue du ticket après la fusion prouvée (son
   statut reste `test`), `/dm-release` ferme l'US livrée (`dm-board.sh issue-close`). La
   colonne « Sub-issues progress » du board, qui compte les sous-issues fermées, suit enfin la

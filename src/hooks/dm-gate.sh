@@ -10,7 +10,8 @@
 #   feature/<story-id>/<ticket-id>  = ticket implementation
 #
 # Subcommands:
-#   dm-gate plan-validated <id>              exit 0 if docs/plans/<story>.md has `validated: yes`
+#   dm-gate plan-validated <id>              exit 0 if docs/plans/<story>.md has `validated: yes` (and a sealed
+#                                            `oracle:` when its `## Oracle` section lists files)
 #   dm-gate ship-allowed  <id> [commit]      exit 0 if the last verdict is `Ship allowed: yes` for the content of <commit> (HEAD)
 #   dm-gate rounds-ok <story/ticket>         exit 0 while fewer than MAX_FIX_ROUNDS rounds say `Ship allowed: no`
 #                                            since the last `Arbitration: retry` line (no review = first run)
@@ -95,6 +96,13 @@ plan_validated() {
   local f="$root/docs/plans/$plan_id.md"
   [ -f "$f" ] || { echo "dm-gate: no plan for '$plan_id' (docs/plans/$plan_id.md missing). Run /dm-plan $plan_id." >&2; return 1; }
   if grep -qE '^validated:[[:space:]]*yes[[:space:]]*$' "$f"; then
+    # A declared oracle (at least one `- <path>` under `## Oracle`) must be sealed in the frontmatter.
+    # No such section (plans written before the oracle) → nothing to require.
+    if awk '/^## / { inside = ($0 ~ /^## Oracle[[:space:]]*$/); next } inside && /^-[[:space:]]+[^[:space:]]/ { n++ } END { exit !n }' "$f" \
+      && ! awk 'NR == 1 && /^---/ { fm = 1; next } fm && /^---/ { exit } fm' "$f" | grep -qE '^oracle:[[:space:]]*sha256:[0-9a-f]{64}[[:space:]]*$'; then
+      echo "dm-gate: plan '$plan_id' declares an oracle but is not sealed (no 'oracle: sha256:…' in the frontmatter of docs/plans/$plan_id.md). Run: bash .dm/lib/dm-oracle.sh seal $plan_id" >&2
+      return 1
+    fi
     return 0
   fi
   echo "dm-gate: plan '$plan_id' not validated (docs/plans/$plan_id.md lacks 'validated: yes'). Validate it via /dm-plan $plan_id." >&2
