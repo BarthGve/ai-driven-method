@@ -223,6 +223,34 @@ test("the story framing branch may revalidate: carry its oracle files and a new 
   assert.equal(spawnSync("bash", [GATE, "pre-commit"], { cwd: d, encoding: "utf8" }).status, 1, "app code still refused");
 });
 
+test("a framing branch cannot smuggle code by listing it as oracle, nor revalidate another story", () => {
+  const d = sealedRepo();
+  git(d, "branch", "next");
+  git(d, "checkout", "-q", "-b", "feature/s01-x");
+  for (const f of ["src/app.js", ".dm/lib/dm-gate.sh", ".github/workflows/dm-gate.yml"]) {
+    writeFileSync(join(d, "docs/plans/s01-x.md"), plan(d).replace("validated: yes", "validated: no").replace("- tests/b.test.js", `- tests/b.test.js\n- ${f}`));
+    mkdirSync(join(d, f, ".."), { recursive: true });
+    writeFileSync(join(d, f), "x");
+    git(d, "add", "-A");
+    const c = spawnSync("bash", [GATE, "pre-commit"], { cwd: d, encoding: "utf8" });
+    assert.equal(c.status, 1, f);
+    assert.match(c.stderr, /framing branches carry docs and their plan's oracle only/, f);
+    git(d, "reset", "-q", "--hard");
+    git(d, "clean", "-qfd");
+  }
+  // another story's sealed plan stays frozen on this framing branch
+  writeFileSync(join(d, "docs/plans/s02-z.md"), PLAN("- tests/a.test.js\n", "yes"));
+  execFileSync("bash", [ORACLE, "seal", "s02-z"], { cwd: d });
+  git(d, "add", "-A");
+  git(d, "commit", "-qm", "seal s02");
+  git(d, "branch", "-f", "next", "HEAD");
+  writeFileSync(join(d, "docs/plans/s02-z.md"), readFileSync(join(d, "docs/plans/s02-z.md"), "utf8").replace("validated: yes", "validated: no"));
+  git(d, "commit", "-qam", "unvalidate another story");
+  const r = prePush(d, "feature/s01-x");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /docs\/plans\/s02-z\.md/);
+});
+
 test("verify --index reads the plan from the index, not the working tree", () => {
   const d = sealedRepo();
   writeFileSync(join(d, "tests/a.test.js"), "assert(true)\n");

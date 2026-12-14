@@ -78,12 +78,12 @@ oracle_ok() {
   bash "$oracle" verify "$@"
 }
 
-# Only a story framing branch may revalidate an oracle. Every other branch keeps each plan sealed at <base>
-# present, at the same path, with the same frontmatter (validated:, oracle: and the rest) at <head>.
+# Each plan sealed at <base> stays present, at the same path, with the same frontmatter (validated:, oracle:
+# and the rest) at <head>. <own> (a framing branch's own plan) is the only one that may be revalidated.
 seals_frozen() {
-  local base="$1" head="$2" f fm bad=""
+  local base="$1" head="$2" own="${3:-}" f fm bad=""
   while IFS= read -r f; do
-    [ -n "$f" ] || continue
+    [ -n "$f" ] && [ "$f" != "$own" ] || continue
     fm="$(git cat-file blob "$base:$f" | awk 'NR == 1 && /^---/ { fm = 1; next } fm && /^---/ { exit } fm')"
     printf '%s\n' "$fm" | grep -qE '^oracle:' || continue
     if ! git cat-file -e "$head:$f" 2>/dev/null; then bad="$bad $f(removed)"; continue; fi
@@ -91,14 +91,17 @@ seals_frozen() {
       || bad="$bad $f"
   done < <(git ls-tree --name-only "$base" -- docs/plans/ | grep '\.md$' || true)
   [ -z "$bad" ] && return 0
-  echo "dm-gate: a sealed plan changed outside its story framing branch:$bad. Revalidate an oracle only on feature/<story> (/dm-plan), never on a ticket or a fix." >&2
+  echo "dm-gate: a sealed plan changed outside its story framing branch:$bad. Revalidate an oracle only on feature/<story> for that story (/dm-plan), never on a ticket, a fix or another story." >&2
   return 1
 }
 
-# Files a framing branch may carry besides docs/: the oracle its own plan lists (`--index` or `--rev <sha>`).
+# Files a framing branch may carry besides docs/: the oracle its own plan lists (`--index` or `--rev <sha>`),
+# kept to test files and never the gate's own files, whatever the plan under review claims.
 framing_oracle_paths() {
   local oracle; oracle="$(resolve_lib dm-oracle.sh)" || return 0
-  bash "$oracle" paths "$@" 2>/dev/null || true
+  bash "$oracle" paths "$@" 2>/dev/null \
+    | grep -E '(^|/)(tests?|spec|__tests__|e2e)/|\.(test|spec)\.[a-z0-9]+$' \
+    | grep -vE '^(\.dm|\.dm-hooks|\.github|\.claude)/|(^|/)\.\.?(/|$)' || true
 }
 
 # feature/<story-id> or feature/<story-id>/<ticket-id> → id after feature/
@@ -320,11 +323,13 @@ pre_push() {
         range="$remote_sha..$local_sha"
       fi
 
-      # Sealed plans are frozen except on a story framing branch (feature/<story>, no ticket).
-      local head_branch="${local_ref#refs/heads/}"
-      if [ "$range" != "$local_sha" ] \
-        && ! { [ -n "$(story_id_from_branch "$head_branch")" ] && [ -z "$(ticket_id_from_branch "$head_branch")" ]; }; then
-        seals_frozen "$(git merge-base "$remote_sha" "$local_sha")" "$local_sha" || rc=1
+      # Sealed plans are frozen; a story framing branch (feature/<story>, no ticket) may revalidate its own only.
+      local head_branch="${local_ref#refs/heads/}" own=""
+      if [ -n "$(story_id_from_branch "$head_branch")" ] && [ -z "$(ticket_id_from_branch "$head_branch")" ]; then
+        own="docs/plans/$(story_id_from_branch "$head_branch").md"
+      fi
+      if [ "$range" != "$local_sha" ]; then
+        seals_frozen "$(git merge-base "$remote_sha" "$local_sha")" "$local_sha" "$own" || rc=1
       fi
 
       case "$local_ref" in
