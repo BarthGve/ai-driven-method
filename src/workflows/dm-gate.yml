@@ -162,3 +162,19 @@ jobs:
           esac
           echo "full: $full"
           bash -c "$full"
+
+      # Ticket PRs only: mutation on the files the ticket changed (AGENTS.md, Checks row `mutation`).
+      - name: Mutation on the ticket's files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+          # Minimum mutation score on the changed files. Set by /dm-architect.
+          MUTATION_MIN_SCORE: 60
+        run: |
+          set -euo pipefail
+          if git cat-file -e "$BASE_SHA:.dm/lib/dm-mutation.sh" 2>/dev/null; then
+            git show "$BASE_SHA:.dm/lib/dm-mutation.sh" > "$RUNNER_TEMP/dm-mutation.sh"
+          else
+            cp .dm/lib/dm-mutation.sh "$RUNNER_TEMP/dm-mutation.sh"
+          fi
+          bash "$RUNNER_TEMP/dm-mutation.sh" --base "$BASE_SHA" --branch "$HEAD_REF"

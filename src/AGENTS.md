@@ -64,8 +64,10 @@ Filled by `/dm-architect` with the project's real commands, nothing aspirational
 | fast | before the ticket commit | << lint + typecheck >> |
 | full | before the ticket commit, review, ship | << whole test suite >> |
 | ci | CI only, never run by an agent | << coverage, full mutation, build, e2e suite >> |
+| mutation | CI only, ticket PRs, on the changed files | << e.g. `npx stryker run --mutate "$DM_MUTATE_FILES"` (thresholds.break = `$MUTATION_MIN_SCORE` in stryker.config.mjs); Python: mutmut on the modules of `$DM_MUTATE_FILES`, failing on any survivor; `none` when the stack has no mutation tool >> |
 | isolation | ticket worktree creation; teardown at ship cleanup | << per-worktree test services, e.g. `DATABASE_URL=…/app_test_$(bash .dm/lib/dm-port.sh)` in `.env.test.local`, then the create/migrate command; teardown: the drop command. `none` when tests use no stateful service >> |
 
 - `focused` runs only the test files of the unit at hand, never the whole suite.
+- `mutation` is run by the CI gate on ticket PRs (`.dm/lib/dm-mutation.sh`), never by an agent. It gets `$DM_MUTATE_FILES` (changed source files, comma-separated) and `$MUTATION_MIN_SCORE`, must exit non-zero below that score and print the surviving mutants. The manual neutralization of the key invariant (tdd-skill) stays: the score does not replace it.
 - `fast` and `full` go through the witness, which skips a check this exact content already passed: `bash .dm/lib/dm-witness.sh full -- <full command>`. No `.dm/lib/dm-witness.sh` in the worktree → run the command directly and say so.
 - Missing section or placeholder → discover the commands (`package.json`, `pyproject.toml`, `Makefile`, CI config). Never invent a runner.
