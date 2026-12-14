@@ -17,7 +17,8 @@
 #                                            since the last `Arbitration: retry` line (no review = first run)
 #   dm-gate ready-ok [story/ticket]          exit 0 if board child is ready|in progress (or no config)
 #   dm-gate default-integration-branch       prints `next`
-#   dm-gate pre-commit                       block code without validated plan + ready child;
+#   dm-gate pre-commit                       refuse staged oracle files that no longer match their seal;
+#                                            block code without validated plan + ready child;
 #                                            block app code on story framing branches (docs only)
 #   dm-gate pre-push                         refuse non-next into main; require VERSION bump + changelog on release;
 #                                            gate ticket merges into next (review + product doc), framing docs-only.
@@ -49,18 +50,41 @@ resolve_board() {
 }
 
 # dm-witness.sh computes the content key a review records; same lookup as dm-board.sh.
-resolve_witness() {
-  local root script_dir
+resolve_lib() {
+  local name="$1" root script_dir
   root="$(repo_root)"
   script_dir="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  if [ -f "$root/.dm/lib/dm-witness.sh" ]; then
-    printf '%s' "$root/.dm/lib/dm-witness.sh"
+  if [ -f "$root/.dm/lib/$name" ]; then
+    printf '%s' "$root/.dm/lib/$name"
     return 0
   fi
-  if [ -f "$script_dir/../lib/dm-witness.sh" ]; then
-    printf '%s' "$script_dir/../lib/dm-witness.sh"
+  if [ -f "$script_dir/../lib/$name" ]; then
+    printf '%s' "$script_dir/../lib/$name"
     return 0
   fi
+  return 1
+}
+resolve_witness() { resolve_lib dm-witness.sh; }
+
+# Sealed oracles must still match their seal. `--index` in pre-commit (what the commit records).
+oracle_ok() {
+  local oracle
+  ls "$(repo_root)"/docs/plans/*.md >/dev/null 2>&1 || return 0
+  if ! oracle="$(resolve_lib dm-oracle.sh)"; then
+    grep -lqE '^oracle:' "$(repo_root)"/docs/plans/*.md 2>/dev/null || return 0
+    echo "dm-gate: dm-oracle.sh missing — cannot verify the sealed oracles." >&2
+    return 1
+  fi
+  bash "$oracle" verify "$@"
+}
+
+# A ticket branch never changes a plan's `validated:` or `oracle:` line: revalidation happens on the framing branch.
+plan_header_frozen() {
+  local range="$1" bad
+  bad="$(git diff -U0 "$range" -- docs/plans/ 2>/dev/null | grep -E '^[+-](validated|oracle):' || true)"
+  [ -z "$bad" ] && return 0
+  echo "dm-gate: a ticket branch changes a plan's validated:/oracle: line — revalidate the oracle on the story framing branch (/dm-plan), never on a ticket:" >&2
+  echo "$bad" | sed 's/^/  /' >&2
   return 1
 }
 
@@ -222,6 +246,7 @@ ready_ok() {
 
 pre_commit() {
   local branch id ticket; branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
+  oracle_ok --index || return 1
   id="$(story_id_from_branch "$branch")"
   # Not on a feature branch → nothing to enforce here (e.g. Quick Fix on next).
   [ -n "$id" ] || return 0
@@ -289,6 +314,7 @@ pre_push() {
             && [ -n "$id" ]; then
             ship_allowed "$id" "$local_sha" || { echo "dm-gate: refusing to push $remote_ref — '$id' has no passed review." >&2; rc=1; }
             product_doc_ok "$id" || rc=1
+            [ "$range" = "$local_sha" ] || plan_header_frozen "$remote_sha...$local_sha" || rc=1
           elif [ -n "$id" ] && [ "$range" != "$local_sha" ]; then
             # Story framing branch: docs only.
             local bad

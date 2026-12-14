@@ -40,7 +40,7 @@ Proceed as follows:
 5. Write the plan to `docs/plans/<id>.md`, frontmatter `validated: no`. Include a US total: sum of estimates + size mix.
 6. Validation checkpoint (AskUserQuestion): "Validate this plan?" — options: Validate / I'll review it first.
    - The summary **must** list each ticket with `size` + `estimate` and the US total days. Missing either field on any ticket → cannot Validate.
-   - On **Validate**: when the plan's `## Oracle` section lists files, seal them first: `bash .dm/lib/dm-oracle.sh seal <id>` (writes `oracle: sha256:…` in the frontmatter). Failure (a listed file missing) → STOP, the plan stays `validated: no`, name the file. Seal only here, never before validation: the key is what the maintainer approved. Then set `validated: yes`. Then for each ticket create a **child** Issue in `backlog` (never `ready`):
+   - On **Validate**: when the plan's `## Oracle` section lists files, seal them first: `bash .dm/lib/dm-oracle.sh seal <id>` (writes `oracle: sha256:…` in the frontmatter). Failure (a listed file missing) → STOP, the plan stays `validated: no`, name the file. Seal only here, never before validation: the key is what the maintainer approved. Then set `validated: yes`. **Changing a sealed oracle** (Oracle revalidation): only on the story framing branch `feature/<id>`, set the plan back to `validated: no`, edit the oracle files, then validate again here (new seal). The commit hook and the CI gate refuse an oracle that no longer matches its seal, and a ticket branch that touches a plan's `validated:` or `oracle:` line. Then for each ticket create a **child** Issue in `backlog` (never `ready`):
      ```bash
      bash .dm/lib/dm-board.sh issue-create-ticket <story-id> <ticket-id> "<title> (SIZE, Nd)" <body-file>
      ```

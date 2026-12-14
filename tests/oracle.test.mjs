@@ -103,3 +103,85 @@ test("dm-plan seals at validation, the template declares the oracle, the script 
   assert.match(tpl, /^Written by: /m);
   assert.ok(readFileSync(join(ROOT, "src/permissions.txt"), "utf8").split("\n").includes("Bash(bash .dm/lib/dm-oracle.sh:*)"));
 });
+
+// ---------------------------------------------------------------- verify (s06)
+
+const verify = (d, ...a) => spawnSync("bash", [ORACLE, "verify", ...a], { cwd: d, encoding: "utf8" });
+const git = (d, ...a) => execFileSync("git", a, { cwd: d, stdio: "pipe" });
+function sealedRepo() {
+  const d = repo("- tests/a.test.js\n- tests/b.test.js\n");
+  git(d, "config", "user.email", "t@t");
+  git(d, "config", "user.name", "t");
+  writeFileSync(join(d, "docs/plans/s01-x.md"), PLAN("- tests/a.test.js\n- tests/b.test.js\n", "yes"));
+  seal(d);
+  git(d, "add", "-A");
+  git(d, "commit", "-qm", "sealed");
+  return d;
+}
+
+test("verify passes on the sealed content, every sealed story when none is named", () => {
+  const d = sealedRepo();
+  assert.equal(verify(d, "s01-x").status, 0);
+  assert.equal(verify(d).status, 0);
+});
+
+test("verify names a weakened test (assertion replaced by assert(true))", () => {
+  const d = sealedRepo();
+  writeFileSync(join(d, "tests/b.test.js"), "assert(true)\n");
+  const r = verify(d);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /oracle of s01-x changed since it was validated: tests\/b\.test\.js\./);
+  assert.doesNotMatch(r.stderr, /tests\/a\.test\.js/);
+  assert.match(r.stderr, /validated: no/);
+});
+
+test("verify --index reads the staged content", () => {
+  const d = sealedRepo();
+  writeFileSync(join(d, "tests/a.test.js"), "assert(true)\n");
+  assert.equal(verify(d, "--index").status, 0, "unstaged edit: the commit records the sealed content");
+  git(d, "add", "tests/a.test.js");
+  assert.equal(verify(d, "--index").status, 1);
+});
+
+test("a plan set back to validated: no is not verified (revalidation in progress)", () => {
+  const d = sealedRepo();
+  writeFileSync(join(d, "docs/plans/s01-x.md"), plan(d).replace("validated: yes", "validated: no"));
+  writeFileSync(join(d, "tests/a.test.js"), "changed on purpose\n");
+  assert.equal(verify(d, "s01-x").status, 0);
+});
+
+test("pre-commit refuses a staged weakened oracle, accepts an untouched one", () => {
+  const d = sealedRepo();
+  const preCommit = () => spawnSync("bash", [GATE, "pre-commit"], { cwd: d, encoding: "utf8" });
+  writeFileSync(join(d, "README"), "x");
+  git(d, "add", "README");
+  assert.equal(preCommit().status, 0);
+  writeFileSync(join(d, "tests/a.test.js"), "assert(true)\n");
+  git(d, "add", "tests/a.test.js");
+  const r = preCommit();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /tests\/a\.test\.js/);
+});
+
+test("pre-push refuses a ticket branch that reseals a plan", () => {
+  const d = sealedRepo();
+  git(d, "branch", "next");
+  git(d, "checkout", "-q", "-b", "feature/s01-x/t01-y");
+  mkdirSync(join(d, "docs/product"), { recursive: true });
+  writeFileSync(join(d, "docs/product/s01-x.md"), "p");
+  writeFileSync(join(d, "tests/a.test.js"), "assert(true)\n");
+  seal(d);
+  git(d, "add", "-A");
+  git(d, "commit", "-qm", "weaken and reseal");
+  const sha = (r) => execFileSync("git", ["rev-parse", r], { cwd: d, encoding: "utf8" }).trim();
+  const input = `refs/heads/feature/s01-x/t01-y ${sha("HEAD")} refs/heads/next ${sha("next")}\n`;
+  const r = spawnSync("bash", [GATE, "pre-push"], { cwd: d, encoding: "utf8", input });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /changes a plan's validated:\/oracle: line/);
+});
+
+test("texts: implementer never edits an oracle, dm-plan documents revalidation, CI verifies", () => {
+  assert.match(readFileSync(join(ROOT, "src/agents/implementer.md"), "utf8"), /Never edit a file listed in the plan's `## Oracle` section/);
+  assert.match(readFileSync(join(ROOT, "src/commands/dm-plan.md"), "utf8"), /set the plan back to `validated: no`[^\n]*validate again here \(new seal\)/);
+  assert.match(readFileSync(join(ROOT, "src/workflows/dm-gate.yml"), "utf8"), /bash \.dm\/lib\/dm-oracle\.sh verify/);
+});
