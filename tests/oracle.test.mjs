@@ -177,7 +177,58 @@ test("pre-push refuses a ticket branch that reseals a plan", () => {
   const input = `refs/heads/feature/s01-x/t01-y ${sha("HEAD")} refs/heads/next ${sha("next")}\n`;
   const r = spawnSync("bash", [GATE, "pre-push"], { cwd: d, encoding: "utf8", input });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /changes a plan's validated:\/oracle: line/);
+  assert.match(r.stderr, /sealed plan changed outside its story framing branch: docs\/plans\/s01-x\.md/);
+});
+
+function pushInput(d, branch) {
+  const sha = (r) => execFileSync("git", ["rev-parse", r], { cwd: d, encoding: "utf8" }).trim();
+  return `refs/heads/${branch} ${sha("HEAD")} refs/heads/next ${sha("next")}\n`;
+}
+const prePush = (d, branch) =>
+  spawnSync("bash", [GATE, "pre-push"], { cwd: d, encoding: "utf8", input: pushInput(d, branch) });
+
+test("pre-push refuses any non-framing branch that removes, moves or unvalidates a sealed plan", () => {
+  for (const [what, act] of [
+    ["removed", (d) => git(d, "rm", "-q", "docs/plans/s01-x.md")],
+    ["moved", (d) => git(d, "mv", "docs/plans/s01-x.md", "docs/plans/s01-y.md")],
+    ["unvalidated", (d) => writeFileSync(join(d, "docs/plans/s01-x.md"), plan(d).replace("validated: yes", "validated: no"))],
+    ["frontmatter reordered", (d) => writeFileSync(join(d, "docs/plans/s01-x.md"), plan(d).replace("---\n", "---\nnote: x\n"))],
+  ]) {
+    const d = sealedRepo();
+    git(d, "branch", "next");
+    git(d, "checkout", "-q", "-b", "quickfix-1");
+    act(d);
+    git(d, "add", "-A");
+    git(d, "commit", "-qm", what);
+    const r = prePush(d, "quickfix-1");
+    assert.equal(r.status, 1, what);
+    assert.match(r.stderr, /sealed plan changed outside its story framing branch/, what);
+  }
+});
+
+test("the story framing branch may revalidate: carry its oracle files and a new seal", () => {
+  const d = sealedRepo();
+  git(d, "branch", "next");
+  git(d, "checkout", "-q", "-b", "feature/s01-x");
+  writeFileSync(join(d, "tests/a.test.js"), "stricter\n");
+  seal(d);
+  git(d, "add", "-A");
+  const commit = spawnSync("bash", [GATE, "pre-commit"], { cwd: d, encoding: "utf8" });
+  assert.equal(commit.status, 0, commit.stderr);
+  git(d, "commit", "-qm", "revalidate");
+  const r = prePush(d, "feature/s01-x");
+  assert.equal(r.status, 0, r.stderr);
+  writeFileSync(join(d, "app.js"), "x");
+  git(d, "add", "app.js");
+  assert.equal(spawnSync("bash", [GATE, "pre-commit"], { cwd: d, encoding: "utf8" }).status, 1, "app code still refused");
+});
+
+test("verify --index reads the plan from the index, not the working tree", () => {
+  const d = sealedRepo();
+  writeFileSync(join(d, "tests/a.test.js"), "assert(true)\n");
+  git(d, "add", "tests/a.test.js");
+  writeFileSync(join(d, "docs/plans/s01-x.md"), plan(d).replace("validated: yes", "validated: no"));
+  assert.equal(verify(d, "--index").status, 1, "unstaged unvalidation does not hide a staged weakened oracle");
 });
 
 test("texts: implementer never edits an oracle, dm-plan documents revalidation, CI verifies", () => {

@@ -9,9 +9,10 @@ l'interface d'installation, le patch jamais.
 ### Ajouté
 - Vérification de l'oracle : `dm-oracle.sh verify [--index] [<story>…]` recalcule l'empreinte et nomme
   les fichiers changés depuis le scellement. Le hook pre-commit refuse un oracle indexé qui ne
-  correspond plus, la CI vérifie tous les plans scellés (script de la branche de base), et une branche
-  de ticket ne peut pas toucher aux lignes `validated:` ou `oracle:` d'un plan. Seul chemin pour changer
-  un oracle : repasser le plan en `validated: no` sur la branche de cadrage, puis le revalider.
+  correspond plus, la CI vérifie tous les plans scellés (script de la branche de base). Hors branche de
+  cadrage (ticket, Quick Fix), l'en-tête d'un plan scellé ne peut ni changer, ni bouger, ni disparaître.
+  La branche de cadrage peut porter les fichiers d'oracle de son plan (ce sont des tests). Seul chemin
+  pour changer un oracle : repasser le plan en `validated: no` sur la branche de cadrage, puis le revalider.
 - Boucle de correction bornée : au plus 5 tours de revue refusés par ticket (`MAX_FIX_ROUNDS`
   dans `dm-gate.sh`, porte `dm-gate.sh rounds-ok <story>/<ticket>`). Au 5e, le reviewer écrit un
   « Stop diagnosis » et `/dm-execute` s'arrête sans relancer l'implementer ni toucher au board ;
