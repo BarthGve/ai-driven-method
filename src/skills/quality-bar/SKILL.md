@@ -19,6 +19,8 @@ An agent produces plausible code. Plausible ≠ correct. Hunt the gap:
 
 ## Security (OWASP on the diff)
 
+Tools first: on a PR, the CI gate runs Semgrep with the driven rules (`.dm/lib/dm-semgrep.yml`: HTML sinks, `eval`, SQL and shell built from values) on what the PR adds, and the dependency audit. Read their report in the PR checks instead of redoing that analysis by hand; a blocking Semgrep finding or a failed audit is a **critical** finding, and a `nosemgrep` without a convincing reason on its line is one too. Your own reading covers what the tools cannot see: authz, IDOR, secrets in logs, injection through paths they do not model.
+
 On every behavior-bearing change, check:
 
 - **Injection** — untrusted input reaching SQL/commands/templates/shell without validation or parameterization.

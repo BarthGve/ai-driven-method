@@ -18,6 +18,7 @@ Diff reviewed: `git diff next...feature/<story-id>/<ticket-id>` at `<short sha>`
 - [ ] The code matches what it claims to do
 
 ### Security
+- [ ] CI Semgrep and dependency audit read (PR checks): no blocking finding, every `nosemgrep` justified on its line
 - [ ] No injection (SQL/command/template/shell) from untrusted input
 - [ ] Authz next to the rule; no authz bypass
 - [ ] No secrets in source, logs, or client bundles

@@ -13,6 +13,11 @@ l'interface d'installation, le patch jamais.
   cadrage (ticket, Quick Fix), l'en-tête d'un plan scellé ne peut ni changer, ni bouger, ni disparaître.
   La branche de cadrage peut porter les fichiers d'oracle de son plan (ce sont des tests). Seul chemin
   pour changer un oracle : repasser le plan en `validated: no` sur la branche de cadrage, puis le revalider.
+- Analyse de sécurité en CI : le job `tests` lance Semgrep 1.189.0 (image épinglée par empreinte)
+  avec les règles driven `.dm/lib/dm-semgrep.yml` (HTML injecté, `eval`, SQL ou shell construits
+  depuis une valeur, JS/TS et Python), sur ce que la PR ajoute seulement, puis l'audit des
+  dépendances d'exécution (`AUDIT_LEVEL`, `high` par défaut). `quality-bar` fait lire ces rapports au
+  reviewer et classe un constat bloquant en `critical`. `/dm-architect` note les commandes locales.
 - Boucle de correction bornée : au plus 5 tours de revue refusés par ticket (`MAX_FIX_ROUNDS`
   dans `dm-gate.sh`, porte `dm-gate.sh rounds-ok <story>/<ticket>`). Au 5e, le reviewer écrit un
   « Stop diagnosis » et `/dm-execute` s'arrête sans relancer l'implementer ni toucher au board ;
