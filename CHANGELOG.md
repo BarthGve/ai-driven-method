@@ -21,6 +21,11 @@ l'interface d'installation, le patch jamais.
   par critère, puis arrête ce qu'il a lancé. Il ne reçoit ni le diff ni les comptes rendus. `/dm-review`
   l'appelle après le reviewer ; `Evaluator verdict: fail` force `Ship allowed: no` et compte comme un round
   de la boucle bornée.
+- Exécution sans surveillance, première tranche (s13a) : `dm-run.sh <story>/<ticket>` enchaîne `/dm-execute`,
+  `/dm-review` (correction bornée par `rounds-ok`) et `/dm-ship` en sessions `claude -p` non interactives,
+  `--permission-mode dontAsk`, plafond en dollars par ticket (`DM_RUN_BUDGET_USD`), journaux hors du dépôt
+  reliés au commit par une note git locale, rapport final. Aucune fusion. s13 découpée en s13a, s13b
+  (identité du runner) et s13c (mesure sur un lot réel).
 - Vérification de l'oracle : `dm-oracle.sh verify [--index] [<story>…]` recalcule l'empreinte et nomme
   les fichiers changés depuis le scellement. Le hook pre-commit refuse un oracle indexé qui ne
   correspond plus, la CI vérifie tous les plans scellés (script de la branche de base). Hors branche de

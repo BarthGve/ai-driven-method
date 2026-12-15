@@ -1,0 +1,138 @@
+// s13a: dm-run — unattended local run of one ready ticket, with fakes for claude, gh, the board and the gate.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmodSync, existsSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync, execFileSync } from "node:child_process";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const RUN = join(ROOT, "src/lib/dm-run.sh");
+
+// Fake claude: logs its argv, writes a stream-json result with a cost, and on /dm-execute creates the ticket worktree.
+// /dm-review appends a verdict taken from the VERDICTS file (one per review, in order).
+const FAKE_CLAUDE = `#!/usr/bin/env bash
+set -eu
+echo "$*" >> "$DM_TEST/calls.log"
+prompt="$2"
+case "$prompt" in
+  "/dm-execute "*) [ -d .worktrees/s1/t1 ] || { mkdir -p .worktrees/s1/t1/.dm/lib .worktrees/s1/t1/docs/reviews/s1;
+      cp .dm/lib/dm-gate.sh .worktrees/s1/t1/.dm/lib/; git -C .worktrees/s1/t1 init -q;
+      git -C .worktrees/s1/t1 -c user.email=t@t -c user.name=t commit -q --allow-empty -m init; } ;;
+  "/dm-review "*) v="$(head -n 1 "$DM_TEST/verdicts")"; sed -i.bak 1d "$DM_TEST/verdicts";
+      echo "Ship allowed: $v" >> .worktrees/s1/t1/docs/reviews/s1/t1.md ;;
+esac
+echo '{"type":"system"}'
+echo "{\\"type\\":\\"result\\",\\"total_cost_usd\\":$COST}"
+`;
+// Fake gate: the real decisions, reduced — last verdict yes → ship allowed; fewer than 3 "no" → rounds ok.
+const FAKE_GATE = `#!/usr/bin/env bash
+f="docs/reviews/$2.md"
+case "$1" in
+  ship-allowed) grep '^Ship allowed:' "$f" | tail -n 1 | grep -q yes ;;
+  rounds-ok) [ "$(grep -c '^Ship allowed: no' "$f")" -lt 3 ] ;;
+esac
+`;
+
+function setup({ ready = true, verdicts = ["yes"], cost = "0.5" } = {}) {
+  const d = mkdtempSync(join(tmpdir(), "dm-run-"));
+  const repo = join(d, "repo"), bin = join(d, "bin");
+  mkdirSync(join(repo, ".dm/lib"), { recursive: true }); mkdirSync(bin);
+  execFileSync("git", ["init", "-q", repo]);
+  copyFileSync(RUN, join(repo, ".dm/lib/dm-run.sh"));
+  writeFileSync(join(repo, ".dm/lib/dm-board.sh"), `#!/usr/bin/env bash\n[ "$1" = require-ready ] && exit ${ready ? 0 : 1}\n`);
+  writeFileSync(join(repo, ".dm/lib/dm-gate.sh"), FAKE_GATE);
+  writeFileSync(join(bin, "claude"), FAKE_CLAUDE);
+  writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash\necho https://example.test/pr/1\n`);
+  for (const f of ["claude", "gh"]) chmodSync(join(bin, f), 0o755);
+  writeFileSync(join(d, "verdicts"), verdicts.join("\n") + "\n");
+  writeFileSync(join(d, "calls.log"), "");
+  return { d, repo, bin, cost };
+}
+
+function run(s, key = "s1/t1", env = {}) {
+  return spawnSync("bash", [".dm/lib/dm-run.sh", key], {
+    cwd: s.repo, encoding: "utf8",
+    env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, DM_TEST: s.d, COST: s.cost,
+      DM_RUN_LOG_DIR: join(s.d, "logs"), DM_RUN_BUDGET_USD: "5", ...env },
+  });
+}
+const calls = (s) => readFileSync(join(s.d, "calls.log"), "utf8").trim().split("\n").filter(Boolean);
+
+test("happy path: execute, review, ship; never bypasses permissions; report and logs outside the repo", () => {
+  const s = setup();
+  const r = run(s);
+  assert.equal(r.status, 0, r.stderr);
+  const c = calls(s);
+  assert.deepEqual(c.map((l) => l.split(" --")[0]), ["-p /dm-execute s1 t1", "-p /dm-review s1 t1", "-p /dm-ship s1 t1"]);
+  for (const l of c) {
+    assert.match(l, /--permission-mode dontAsk/);
+    assert.match(l, /--session-id [0-9a-f-]{36}/);
+    assert.match(l, /--max-budget-usd \d/);
+    assert.doesNotMatch(l, /dangerously|bypassPermissions/);
+  }
+  assert.match(r.stdout, /Result: shipped \(merge stays manual\)/);
+  assert.match(r.stdout, /PR: https:\/\/example\.test\/pr\/1/);
+  assert.match(r.stdout, /Spent: \$1\.5000 of \$5/);
+  assert.ok(!existsSync(join(s.repo, ".dm-runs")));
+  const note = execFileSync("git", ["-C", join(s.repo, ".worktrees/s1/t1"), "notes", "--ref=dm-runs", "show", "HEAD"], { encoding: "utf8" });
+  assert.match(note, /Session: [0-9a-f-]{36} \(execute\)/);
+});
+
+test("refused review → fix → review again, then ship", () => {
+  const s = setup({ verdicts: ["no", "yes"] });
+  const r = run(s);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(calls(s).map((l) => l.split(" --")[0].replace("-p /dm-", "")),
+    ["execute s1 t1", "review s1 t1", "execute s1 t1", "review s1 t1", "ship s1 t1"]);
+});
+
+test("fix loop exhausted → exit 4, no ship", () => {
+  const s = setup({ verdicts: ["no", "no", "no", "no"] });
+  const r = run(s);
+  assert.equal(r.status, 4);
+  assert.match(r.stdout, /fix loop exhausted/);
+  assert.ok(!calls(s).some((l) => l.includes("/dm-ship")));
+});
+
+test("budget exhausted → exit 3 before the next session", () => {
+  const s = setup({ verdicts: ["no", "no"], cost: "2" });
+  const r = run(s, "s1/t1", { DM_RUN_BUDGET_USD: "3" });
+  assert.equal(r.status, 3);
+  assert.match(r.stdout, /budget exhausted/);
+  assert.equal(calls(s).length, 2);
+});
+
+test("session without a result line counts its whole cap as spent", () => {
+  const s = setup({ verdicts: ["no", "no"], cost: "x" });
+  writeFileSync(join(s.bin, "claude"), FAKE_CLAUDE.replace(/echo "\{\\"type\\":\\"result.*\n/, ""));
+  const r = run(s, "s1/t1", { DM_RUN_BUDGET_USD: "3" });
+  assert.equal(r.status, 3);
+  assert.equal(calls(s).length, 1);
+});
+
+test("the gate is pinned before any session: a gate rewritten in the worktree is not used", () => {
+  const s = setup({ verdicts: ["no", "no", "no", "no"] });
+  // The session plants an always-yes gate in the ticket worktree after creating it.
+  writeFileSync(join(s.bin, "claude"), FAKE_CLAUDE.replace("esac", `esac
+printf '#!/usr/bin/env bash\nexit 0\n' > .worktrees/s1/t1/.dm/lib/dm-gate.sh
+printf '#!/usr/bin/env bash\nexit 0\n' > .dm/lib/dm-gate.sh`));
+  const r = run(s);
+  assert.equal(r.status, 4);
+  assert.ok(!calls(s).some((l) => l.includes("/dm-ship")));
+});
+
+test("not ready on the board → exit 1, no session", () => {
+  const s = setup({ ready: false });
+  const r = run(s);
+  assert.equal(r.status, 1);
+  assert.equal(calls(s).length, 0);
+});
+
+test("bad key or budget → usage exit 2", () => {
+  const s = setup();
+  for (const k of ["s1", "s1/t1/x", "../x", "s1/t 1", "/s1/t1"]) assert.equal(run(s, k).status, 2, k);
+  assert.equal(run(s, "s1/t1", { DM_RUN_BUDGET_USD: "lots" }).status, 2);
+  assert.equal(calls(s).length, 0);
+});
