@@ -54,7 +54,7 @@ function npmDeps(text) {
       const alias = s.match(/^npm:((?:@[^/@]+\/)?[^@]+)(@[\w.^~<>=*|\s-]*)?$/); // "npm:real-name@^1"
       // Allowlist: a semver range or a dist-tag (no "/", ":", path or archive). Anything else — git, URL,
       // GitHub shorthand, local path or tarball, unknown protocol — cannot be checked here: remote.
-      if (!alias && (tarball || !/^[\w.^~<>=*|\s-]*$/.test(s))) { out.add(remote(`npm ${name} → ${s}`)); continue; }
+      if (!alias && (tarball || /^(\.|~\/)/.test(s) || !/^[\w.^~<>=*|\s-]*$/.test(s))) { out.add(remote(`npm ${name} → ${s}`)); continue; }
       out.add(`npm:${alias ? alias[1] : name}`);
     }
   }
@@ -132,9 +132,20 @@ function tomlDeps(text) {
       }
       continue;
     }
-    if (table === "tool.uv.sources") { // name = { git = … } / { url = … } / { index = … } / { path = … }
-      const k = line.match(/^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*=\s*(.*)$/);
-      if (k && !/\bpath\s*=/.test(k[2])) out.add(remote(`uv source ${k[1]} = ${k[2].trim()}`));
+    // uv: every key of [tool.uv.sources] (bare or quoted) and of its subtables, and any index / source /
+    // find-links key of [tool.uv], is a place packages come from. Only a local `path` source is skipped.
+    if (table === "tool.uv.sources") {
+      const k = line.match(/^\s*("[^"]+"|'[^']+'|[A-Za-z0-9][A-Za-z0-9._-]*)\s*=\s*(.*)$/);
+      if (k && !/^\s*\{[^}]*\bpath\s*=[^}]*\}\s*$/.test(k[2])) out.add(remote(`uv source ${k[1]} = ${k[2].trim()}`));
+      continue;
+    }
+    if (table.startsWith("tool.uv.sources.")) {
+      if (/^\s*[\w-]+\s*=/.test(line) && !/^\s*path\s*=/.test(line)) out.add(remote(`uv source [${table}] ${line.trim()}`));
+      continue;
+    }
+    if (table === "tool.uv") {
+      const k = line.match(/^\s*([\w-]+)\s*=\s*(.*)$/);
+      if (k && /index|source|find-links/.test(k[1])) out.add(remote(`uv ${k[1]} = ${k[2].trim()}`));
       continue;
     }
     if (DEP_TABLE.test(table)) {
