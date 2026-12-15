@@ -104,6 +104,25 @@ test("budget exhausted → exit 3 before the next session", () => {
   assert.equal(calls(s).length, 2);
 });
 
+test("session without a result line counts its whole cap as spent", () => {
+  const s = setup({ verdicts: ["no", "no"], cost: "x" });
+  writeFileSync(join(s.bin, "claude"), FAKE_CLAUDE.replace(/echo "\{\\"type\\":\\"result.*\n/, ""));
+  const r = run(s, "s1/t1", { DM_RUN_BUDGET_USD: "3" });
+  assert.equal(r.status, 3);
+  assert.equal(calls(s).length, 1);
+});
+
+test("the gate is pinned before any session: a gate rewritten in the worktree is not used", () => {
+  const s = setup({ verdicts: ["no", "no", "no", "no"] });
+  // The session plants an always-yes gate in the ticket worktree after creating it.
+  writeFileSync(join(s.bin, "claude"), FAKE_CLAUDE.replace("esac", `esac
+printf '#!/usr/bin/env bash\nexit 0\n' > .worktrees/s1/t1/.dm/lib/dm-gate.sh
+printf '#!/usr/bin/env bash\nexit 0\n' > .dm/lib/dm-gate.sh`));
+  const r = run(s);
+  assert.equal(r.status, 4);
+  assert.ok(!calls(s).some((l) => l.includes("/dm-ship")));
+});
+
 test("not ready on the board → exit 1, no session", () => {
   const s = setup({ ready: false });
   const r = run(s);

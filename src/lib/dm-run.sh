@@ -31,6 +31,11 @@ wt="$root/.worktrees/$story/$ticket"
 logdir="${DM_RUN_LOG_DIR:-$HOME/.dm-runs/$(basename "$root")}/$story/$ticket/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$logdir"; chmod 700 "$logdir"
 report="$logdir/report.md"
+# Pin the gate before any session runs: a session could rewrite the copy in its worktree or in the repo.
+# Limits: the review file and dm-witness.sh (which the gate resolves from the worktree) stay writable by the
+# sessions. This local verdict only decides whether to call /dm-ship; the authority is the server gate (s01),
+# which runs the base branch's copy, and the human merge.
+gate="$logdir/dm-gate.sh"; cp "$root/.dm/lib/dm-gate.sh" "$gate"; chmod 500 "$gate"
 
 bash .dm/lib/dm-board.sh require-ready "$key" || { echo "dm-run: $key is not 'ready' on the board" >&2; exit 1; }
 
@@ -51,7 +56,9 @@ step() {
   cost="$(node -e '
     const lines = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").reverse();
     for (const l of lines) { try { const e = JSON.parse(l); if (e.type === "result") { console.log(+e.total_cost_usd || 0); process.exit(0); } } catch {} }
-    console.log(0);' "$log")"
+    console.log("none");' "$log")"
+  # No result line (crash, kill, unreadable log): fail closed, count the whole cap as spent.
+  [ "$cost" = none ] && cost="$cap"
   spent="$(awk -v s="$spent" -v c="$cost" 'BEGIN { printf "%.4f", s + c }')"
   printf '%s\t%s\t%s\n' "$name" "$id" "$cost" >> "$logdir/sessions.tsv"
   if [ -d "$wt" ]; then
@@ -78,8 +85,8 @@ step execute "/dm-execute $story $ticket"
 while :; do
   step review "/dm-review $story $ticket"
   [ -d "$wt" ] || finish 1 "no ticket worktree after /dm-execute ($wt)"
-  if (cd "$wt" && bash .dm/lib/dm-gate.sh ship-allowed "$key" >/dev/null 2>&1); then break; fi
-  (cd "$wt" && bash .dm/lib/dm-gate.sh rounds-ok "$key") || finish 4 "fix loop exhausted: maintainer arbitration needed (docs/reviews/$key.md)"
+  if (cd "$wt" && bash "$gate" ship-allowed "$key" >/dev/null 2>&1); then break; fi
+  (cd "$wt" && bash "$gate" rounds-ok "$key") || finish 4 "fix loop exhausted: maintainer arbitration needed (docs/reviews/$key.md)"
   step fix "/dm-execute $story $ticket"
 done
 step ship "/dm-ship $story $ticket"
