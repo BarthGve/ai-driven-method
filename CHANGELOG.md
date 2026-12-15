@@ -7,6 +7,10 @@ l'interface d'installation, le patch jamais.
 ## Non publié
 
 ### Ajouté
+- Mutants d'autorisation : le skill `authz-matrix` décrit quatre familles de fautes à planter dans la règle
+  (tout autoriser, tout refuser, condition inversée, contrôle de propriété retiré). Le reviewer les joue une à
+  une, compte les cas rouges et restaure l'arbre ; une famille non détectée est `critical`. En CI, les
+  mutateurs Stryker ou mutmut correspondants restent actifs sur les fichiers de la règle (check `mutation`).
 - Matrice des droits : gabarit `authz-cases.json` (base, profils, cas : `profil`, `table`, `droits` CRUD,
   `attendu`, `ligne`, `colonne`, `apres.valeurs`, repris des `cas_droits.json` des projets Grist) et skill
   `authz-matrix` (un test paramétré joue chaque cas contre la vraie règle ; un refus vérifie que rien n'a été

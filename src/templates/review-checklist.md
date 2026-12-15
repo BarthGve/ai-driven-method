@@ -19,6 +19,7 @@ Diff reviewed: `git diff next...feature/<story-id>/<ticket-id>` at `<short sha>`
 
 ### Security
 - [ ] Authorization story: case file in the Oracle, every profile has a refusal case, all cases played against the real rule (authz-matrix)
+- [ ] Authorization story: four planted fault families each turned cases red, tree restored (`git diff --exit-code`)
 - [ ] CI Semgrep and dependency audit read (PR checks): no blocking finding, every `nosemgrep` justified on its line
 - [ ] No injection (SQL/command/template/shell) from untrusted input
 - [ ] Authz next to the rule; no authz bypass

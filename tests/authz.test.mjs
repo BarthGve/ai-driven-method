@@ -43,3 +43,13 @@ test("wiring: dm-plan requires the case file as oracle, quality-bar makes its ab
   assert.match(read("src/skills/quality-bar/SKILL.md"), /without a played case matrix[^\n]*is \*\*critical\*\*/);
   assert.match(read("src/templates/plan.md"), /Authorization story → list its case file here/);
 });
+
+test("s11: four planted fault families, reviewer plays them, undetected is critical, CI mutators named", () => {
+  const s = read("src/skills/authz-matrix/SKILL.md");
+  for (const f of ["allow all", "deny all", "inverted condition", "ownership removed (IDOR)"]) assert.ok(s.includes(`| ${f} |`), f);
+  assert.match(s, /git diff --exit-code -- <rule file>/);
+  assert.match(s, /Zero red → that family is undetected: a\s+\*\*critical\*\* finding/);
+  assert.match(s, /`BooleanLiteral`[\s\S]*`EqualityOperator`[\s\S]*`LogicalOperator`/);
+  assert.match(read("src/agents/reviewer.md"), /^4\. Authorization ticket \(skill authz-matrix\): plant the four fault families/m);
+  assert.match(read("src/skills/quality-bar/SKILL.md"), /planted fault family[^\n]*that the matrix does not detect/);
+});

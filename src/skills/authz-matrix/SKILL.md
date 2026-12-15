@@ -72,10 +72,38 @@ for (const c of cases.cas) for (const action of c.droits) {
 `seed`, `act` and `snapshot` are thin adapters to the project's real stack, written once per project (the
 "executor"). They contain no permission logic: if one needs an `if` on a role, that `if` belongs in the rule.
 
+## Planted faults: the matrix must catch them
+
+A matrix that stays green on a broken rule is an empty proof. Plant four families of faults in the story's
+rule, one at a time, run the matrix after each, and count the red cases:
+
+| Family | Plant | Must turn red |
+| --- | --- | --- |
+| allow all | the rule returns "allowed" for everyone | every `attendu: false` case |
+| deny all | the rule returns "refused" for everyone | every `attendu: true` case |
+| inverted condition | negate the role or state test the rule turns on (`===` → `!==`, `if (x)` → `if (!x)`) | the cases that test distinguishes |
+| ownership removed (IDOR) | drop the owner/tenant clause (`where owner = me`, `row.owner === user.id`) | every cross-owner case |
+
+Procedure (reviewer, and the implementer before calling the ticket done):
+1. Plant one fault in the real rule, nowhere else.
+2. Run the matrix test only (`focused` check on its file). Count red cases.
+3. Restore, then prove the tree is clean: `git diff --exit-code -- <rule file>`. Never write the report with a
+   fault still planted.
+4. Report a line per family: the plant, the number of red cases. Zero red → that family is undetected: a
+   **critical** finding (the matrix lacks the case that would catch it; the fix is a new case, through the
+   maintainer, since the file is sealed).
+
+In CI (s09, the `mutation` check): the rule's files are among `$DM_MUTATE_FILES` whenever the ticket changes them,
+and the usual mutators cover these families: Stryker's `BooleanLiteral` and `ConditionalExpression` (allow all,
+deny all), `EqualityOperator` and `UnaryOperator` (inverted condition), `LogicalOperator` and
+`ConditionalExpression` on a clause (ownership removed). Keep them enabled for the rule's files: a project that
+excludes mutators in its Stryker config must not exclude these. mutmut's default operators cover the same ground.
+The manual pass above still runs: the CI score says how many mutants survive, the families say which hole.
+
 ## In the flow
 
 - `/dm-plan`: a story that touches authorization lists its case file in `## Oracle`. No case file → the plan is
   not ready.
 - implementer: writes the executor and the parameterized test first (red), then the rule.
-- reviewer (quality-bar): an authorization story without a played matrix is **critical**; so is a case file with a
+- reviewer (quality-bar): plays the four planted-fault families; an undetected family is **critical**. An authorization story without a played matrix is **critical**; so is a case file with a
   profile that has no refusal case, or a test that plays the file against a double.
