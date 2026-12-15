@@ -16,6 +16,11 @@ l'interface d'installation, le patch jamais.
   `authz-matrix` (un test paramétré joue chaque cas contre la vraie règle ; un refus vérifie que rien n'a été
   écrit ni lu). `/dm-plan` l'exige en oracle pour toute story d'autorisation ; `quality-bar` classe son
   absence en `critical`.
+- Agent évaluateur : `src/agents/evaluator.md` (outils Read, Grep, Glob, Bash ; ni Write ni Edit) lance
+  l'application sur `dm-port.sh`, joue tout l'oracle et, pour une story avec de l'UI, un scénario Playwright
+  par critère, puis arrête ce qu'il a lancé. Il ne reçoit ni le diff ni les comptes rendus. `/dm-review`
+  l'appelle après le reviewer ; `Evaluator verdict: fail` force `Ship allowed: no` et compte comme un round
+  de la boucle bornée.
 - Vérification de l'oracle : `dm-oracle.sh verify [--index] [<story>…]` recalcule l'empreinte et nomme
   les fichiers changés depuis le scellement. Le hook pre-commit refuse un oracle indexé qui ne
   correspond plus, la CI vérifie tous les plans scellés (script de la branche de base). Hors branche de

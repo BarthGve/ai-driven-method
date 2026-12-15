@@ -17,6 +17,10 @@ Diff reviewed: `git diff next...feature/<story-id>/<ticket-id>` at `<short sha>`
 - [ ] No plausible-but-wrong value or logic
 - [ ] The code matches what it claims to do
 
+### Evaluator (behavior, blind to the code)
+- [ ] `### Evaluator` block present in this round: oracle played in full, scenarios per UI criterion, everything it started stopped
+- [ ] `Evaluator verdict: fail` → `Ship allowed: no`
+
 ### Security
 - [ ] Authorization story: case file in the Oracle, every profile has a refusal case, all cases played against the real rule (authz-matrix)
 - [ ] Authorization story: four planted fault families each turned cases red, tree restored (`git diff --exit-code`)
