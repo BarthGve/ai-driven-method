@@ -28,7 +28,7 @@ Classify each issue: critical / major / minor (severity scale in the quality-bar
 
 Before the verdict, list what you could NOT verify and why — screens never rendered, flows never run, third parties only ever mocked — and name the gestures a human should make instead. Silence there reads as "everything was checked", which is never true.
 
-End the round with the exact verdict lines of the quality-bar severity scale.
+End the round with the exact verdict lines of the quality-bar severity scale. The evaluator (behavior, run after you by /dm-review) does not read your round and you do not wait for it: judge the code; it judges what the code does.
 
 ## Stop diagnosis
 
