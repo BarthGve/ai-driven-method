@@ -17,7 +17,8 @@
 #                                            since the last `Arbitration: retry` line (no review = first run)
 #   dm-gate ready-ok [story/ticket]          exit 0 if board child is ready|in progress (or no config)
 #   dm-gate default-integration-branch       prints `next`
-#   dm-gate pre-commit                       block code without validated plan + ready child;
+#   dm-gate pre-commit                       refuse staged oracle files that no longer match their seal;
+#                                            block code without validated plan + ready child;
 #                                            block app code on story framing branches (docs only)
 #   dm-gate pre-push                         refuse non-next into main; require VERSION bump + changelog on release;
 #                                            gate ticket merges into next (review + product doc), framing docs-only.
@@ -49,19 +50,58 @@ resolve_board() {
 }
 
 # dm-witness.sh computes the content key a review records; same lookup as dm-board.sh.
-resolve_witness() {
-  local root script_dir
+resolve_lib() {
+  local name="$1" root script_dir
   root="$(repo_root)"
   script_dir="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  if [ -f "$root/.dm/lib/dm-witness.sh" ]; then
-    printf '%s' "$root/.dm/lib/dm-witness.sh"
+  if [ -f "$root/.dm/lib/$name" ]; then
+    printf '%s' "$root/.dm/lib/$name"
     return 0
   fi
-  if [ -f "$script_dir/../lib/dm-witness.sh" ]; then
-    printf '%s' "$script_dir/../lib/dm-witness.sh"
+  if [ -f "$script_dir/../lib/$name" ]; then
+    printf '%s' "$script_dir/../lib/$name"
     return 0
   fi
   return 1
+}
+resolve_witness() { resolve_lib dm-witness.sh; }
+
+# Sealed oracles must still match their seal. `--index` in pre-commit (what the commit records).
+oracle_ok() {
+  local oracle
+  ls "$(repo_root)"/docs/plans/*.md >/dev/null 2>&1 || return 0
+  if ! oracle="$(resolve_lib dm-oracle.sh)"; then
+    grep -lqE '^oracle:' "$(repo_root)"/docs/plans/*.md 2>/dev/null || return 0
+    echo "dm-gate: dm-oracle.sh missing — cannot verify the sealed oracles." >&2
+    return 1
+  fi
+  bash "$oracle" verify "$@"
+}
+
+# Each plan sealed at <base> stays present, at the same path, with the same frontmatter (validated:, oracle:
+# and the rest) at <head>. <own> (a framing branch's own plan) is the only one that may be revalidated.
+seals_frozen() {
+  local base="$1" head="$2" own="${3:-}" f fm bad=""
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ "$f" != "$own" ] || continue
+    fm="$(git cat-file blob "$base:$f" | awk 'NR == 1 && /^---/ { fm = 1; next } fm && /^---/ { exit } fm')"
+    printf '%s\n' "$fm" | grep -qE '^oracle:' || continue
+    if ! git cat-file -e "$head:$f" 2>/dev/null; then bad="$bad $f(removed)"; continue; fi
+    [ "$fm" = "$(git cat-file blob "$head:$f" | awk 'NR == 1 && /^---/ { fm = 1; next } fm && /^---/ { exit } fm')" ] \
+      || bad="$bad $f"
+  done < <(git ls-tree --name-only "$base" -- docs/plans/ | grep '\.md$' || true)
+  [ -z "$bad" ] && return 0
+  echo "dm-gate: a sealed plan changed outside its story framing branch:$bad. Revalidate an oracle only on feature/<story> for that story (/dm-plan), never on a ticket, a fix or another story." >&2
+  return 1
+}
+
+# Files a framing branch may carry besides docs/: the oracle its own plan lists (`--index` or `--rev <sha>`),
+# kept to test files and never the gate's own files, whatever the plan under review claims.
+framing_oracle_paths() {
+  local oracle; oracle="$(resolve_lib dm-oracle.sh)" || return 0
+  bash "$oracle" paths "$@" 2>/dev/null \
+    | grep -E '(^|/)(tests?|spec|__tests__|e2e)/|\.(test|spec)\.[a-z0-9]+$' \
+    | grep -vE '^(\.dm|\.dm-hooks|\.github|\.claude)/|(^|/)\.\.?(/|$)' || true
 }
 
 # feature/<story-id> or feature/<story-id>/<ticket-id> → id after feature/
@@ -222,23 +262,25 @@ ready_ok() {
 
 pre_commit() {
   local branch id ticket; branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
+  oracle_ok --index || return 1
   id="$(story_id_from_branch "$branch")"
   # Not on a feature branch → nothing to enforce here (e.g. Quick Fix on next).
   [ -n "$id" ] || return 0
 
-  local code_staged=0 path
+  local code_staged=0 path allowed=""
+  ticket="$(ticket_id_from_branch "$branch")"
+  [ -n "$ticket" ] || allowed="$(framing_oracle_paths --index "$id")"
   while IFS= read -r path; do
     [ -n "$path" ] || continue
     case "$path" in
       docs/*) : ;;
-      *) code_staged=1 ;;
+      *) printf '%s\n' "$allowed" | grep -qxF -- "$path" || code_staged=1 ;;
     esac
   done < <(git diff --cached --name-only)
   [ "$code_staged" = 1 ] || return 0
 
-  ticket="$(ticket_id_from_branch "$branch")"
   if [ -z "$ticket" ]; then
-    echo "dm-gate: refusing code commit on $branch — story framing branches are docs-only. App code goes on feature/<story-id>/<ticket-id>." >&2
+    echo "dm-gate: refusing code commit on $branch — story framing branches carry docs and their plan's oracle only. App code goes on feature/<story-id>/<ticket-id>." >&2
     return 1
   fi
 
@@ -281,6 +323,15 @@ pre_push() {
         range="$remote_sha..$local_sha"
       fi
 
+      # Sealed plans are frozen; a story framing branch (feature/<story>, no ticket) may revalidate its own only.
+      local head_branch="${local_ref#refs/heads/}" own=""
+      if [ -n "$(story_id_from_branch "$head_branch")" ] && [ -z "$(ticket_id_from_branch "$head_branch")" ]; then
+        own="docs/plans/$(story_id_from_branch "$head_branch").md"
+      fi
+      if [ "$range" != "$local_sha" ]; then
+        seals_frozen "$(git merge-base "$remote_sha" "$local_sha")" "$local_sha" "$own" || rc=1
+      fi
+
       case "$local_ref" in
         refs/heads/feature/*)
           # Ticket branches require Ship allowed; story framing (docs-only) does not.
@@ -291,8 +342,9 @@ pre_push() {
             product_doc_ok "$id" || rc=1
           elif [ -n "$id" ] && [ "$range" != "$local_sha" ]; then
             # Story framing branch: docs only.
-            local bad
-            bad="$(git diff --name-only "$remote_sha...$local_sha" | grep -v '^docs/' || true)"
+            local bad allowed
+            allowed="$(framing_oracle_paths --rev "$local_sha" "$id")"
+            bad="$(git diff --name-only "$remote_sha...$local_sha" | grep -v '^docs/' | grep -vxF -f <(printf '%s\n' "$allowed") || true)"
             if [ -n "$bad" ]; then
               echo "dm-gate: refusing to push $remote_ref — story framing branch ${local_ref#refs/heads/} must be docs-only; found: $(echo "$bad" | tr '\n' ' ')" >&2
               rc=1
