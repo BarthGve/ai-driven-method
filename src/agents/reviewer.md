@@ -19,6 +19,10 @@ Procedure, in order (do it — don't skim):
    UI/design-system.
 3. Check the repo rules (AGENTS.md) and the accepted ADRs (docs/decisions/) — a
    diff contradicting an accepted ADR is a finding.
+4. Authorization ticket (skill authz-matrix): plant the four fault families in the rule (allow all, deny all,
+   inverted condition, ownership removed), one at a time; run the matrix test, count red cases, restore and
+   prove the tree clean (`git diff --exit-code`). Report one line per family. A family that turns nothing red
+   is critical.
 
 Classify each issue: critical / major / minor (severity scale in the quality-bar skill).
 

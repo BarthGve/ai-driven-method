@@ -25,7 +25,7 @@ Tools first: on a PR, the CI gate runs Semgrep with the driven rules (`.dm/lib/d
 On every behavior-bearing change, check:
 
 - **Injection** — untrusted input reaching SQL/commands/templates/shell without validation or parameterization.
-- **Authz** — permission checks next to the rule; no missing or bypassable authorization. A story that touches authorization without a played case matrix (skill authz-matrix: the plan's case file, every case played against the real rule, refusals asserting nothing written or read) is **critical**; so is a profile with no refusal case, or the matrix played against a double of the rule.
+- **Authz** — permission checks next to the rule; no missing or bypassable authorization. A story that touches authorization without a played case matrix (skill authz-matrix: the plan's case file, every case played against the real rule, refusals asserting nothing written or read) is **critical**; so is a profile with no refusal case, the matrix played against a double of the rule, or a planted fault family (allow all, deny all, inverted condition, ownership removed) that the matrix does not detect.
 - **Secrets** — no credentials, tokens, or keys in source, logs, or client bundles.
 - **IDOR** — object access gated by ownership/scope, not by guessing an id.
 - **XSS** — unescaped user content in HTML/attributes/URLs.
