@@ -502,6 +502,11 @@ Complexité 3. Dépendances : s04, s12.
 Décision du mainteneur : CLI connectée au compte du mainteneur sur son poste, ou clé API dédiée (variable
 d'environnement, jamais dans un fichier ni un log) ; runner auto-hébergé ou GitHub Actions (coût en minutes, voir s01).
 Complexité 2. Dépendances : s13a.
+**Décision (15/12/2026, mainteneur) : le runner tourne sur le poste du mainteneur, avec sa CLI `claude` déjà
+connectée.** Pas de clé API à gérer, pas de secret d'Actions, pas de minutes Actions : GitHub Actions ne garde que la
+porte de s01. Conséquences : `dm-run.sh` ne lit, n'écrit ni ne transmet aucun identifiant ; il refuse de tourner dans
+une CI (`CI` ou `GITHUB_ACTIONS` définis), où il n'y aurait que le compte d'un autre ou une clé exposée. Revenir sur ce
+choix (runner auto-hébergé, clé API dédiée) = nouvelle story.
 
 #### s13c-unattended-pilot — Mesurer le critère de sortie sur un lot réel
 Lancer s13a sur un lot entier d'un projet réel ; compter les tickets arrivés en PR verte sans intervention

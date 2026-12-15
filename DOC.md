@@ -147,7 +147,7 @@ leaves `docs/reviews/stories.md` alone — that file carries the product-level
 
 **/dm-orchestrator `<story>`** — research → design → plan → docs, then lists backlog children. **`/dm-orchestrator <story> <ticket>`** — execute → review → ship.
 
-**`bash .dm/lib/dm-run.sh <story>/<ticket>`** — unattended run of one `ready` ticket on the maintainer's machine: `/dm-execute` → `/dm-review` (→ fix, bounded) → `/dm-ship`, each a non-interactive `claude -p` session in `--permission-mode dontAsk` (install the permission rules first: `install.sh --permissions`, or every tool is refused). `DM_RUN_BUDGET_USD` caps dollars per ticket (default 5); logs go to `~/.dm-runs/` (outside the repo) and each session id is attached to the ticket's head as a local git note (`git notes --ref=dm-runs show <commit>`). Never merges: the run ends on the PR.
+**`bash .dm/lib/dm-run.sh <story>/<ticket>`** — unattended run of one `ready` ticket on the maintainer's machine: `/dm-execute` → `/dm-review` (→ fix, bounded) → `/dm-ship`, each a non-interactive `claude -p` session in `--permission-mode dontAsk` (install the permission rules first: `install.sh --permissions`, or every tool is refused). `DM_RUN_BUDGET_USD` caps dollars per ticket (default 5); logs go to `~/.dm-runs/` (outside the repo) and each session id is attached to the ticket's head as a local git note (`git notes --ref=dm-runs show <commit>`). Never merges: the run ends on the PR. Identity: the maintainer's logged-in CLI on their own machine (s13b); the script handles no credential and refuses to run in CI.
 
 **/dm-help** — French pipeline map (US vs tickets). User-invoked only.
 
