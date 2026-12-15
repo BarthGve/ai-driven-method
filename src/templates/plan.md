@@ -15,6 +15,7 @@ tests), written at /dm-plan before any code, one `- <path>` line per file, relat
 seals them (`oracle: sha256:…` in the frontmatter): changing one afterwards needs a new validation. No oracle →
 delete this section.
 Written by: <maintainer | agent, reviewed by maintainer>
+Authorization story → list its case file here (`tests/authz-cases.json`, skill authz-matrix).
 - `<path/to/acceptance.test>`
 
 ## Tickets (ordered)
