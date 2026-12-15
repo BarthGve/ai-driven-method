@@ -77,6 +77,8 @@ Runtime is dominated by **per-file** cost — environment setup and module loadi
 
 ## The acceptance criterion is the mutation, not the count
 
+On a ticket PR the CI also runs the `mutation` check (AGENTS.md) on the files you changed and fails under the project's minimum score, listing the survivors. That measures; it does not replace the neutralization below, which you still do and report. A surviving mutant on a business rule is a **major** review finding: write the test that kills it.
+
 Before ticking a behavior-bearing task: **neutralize the invariant you just
 protected and watch the right test go red.** Remove the guard, invert the
 condition, return early — then run the `focused` check on the unit's test files

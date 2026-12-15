@@ -23,6 +23,11 @@ l'interface d'installation, le patch jamais.
   ajoutée. Paquet inexistant ou publié il y a moins de `DEPS_MIN_AGE_DAYS` jours (7) : refus ;
   sans dépôt source : avertissement. Lancé par la CI (job `gate`) et par l'implementer avant le
   commit (`--staged`). Le plan nomme et justifie chaque nouvelle dépendance (`quality-bar` : dérive `major`).
+- Mutation sur le diff : sur les PR de ticket, le job `tests` lance la ligne `mutation` du tableau
+  `## Checks` d'`AGENTS.md` (lue sur la branche de base) sur les seuls fichiers source modifiés
+  (`$DM_MUTATE_FILES`) et échoue sous `MUTATION_MIN_SCORE` (60), en listant les survivants
+  (`.dm/lib/dm-mutation.sh`). `none` si la pile n'a pas d'outil. `tdd-skill` et `quality-bar` gardent la
+  neutralisation manuelle ; un mutant survivant sur une règle métier est `major`.
 - Boucle de correction bornée : au plus 5 tours de revue refusés par ticket (`MAX_FIX_ROUNDS`
   dans `dm-gate.sh`, porte `dm-gate.sh rounds-ok <story>/<ticket>`). Au 5e, le reviewer écrit un
   « Stop diagnosis » et `/dm-execute` s'arrête sans relancer l'implementer ni toucher au board ;
