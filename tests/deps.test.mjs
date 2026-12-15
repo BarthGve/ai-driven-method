@@ -128,6 +128,35 @@ test("a new dependency from git, a URL or another index fails; an old one does n
   assert.doesNotMatch(r.out, /local/);
 });
 
+test("#49: only a registry range, dist-tag or npm: alias counts as registry; paths, tarballs, protocols are remote", async () => {
+  const d = repo({ "package.json": JSON.stringify({ dependencies: {
+    "left-pad": "^1", tagged: "latest", al: "npm:left-pad@^1",
+    rel: "../vendor/x", abs: "/opt/x", home: "~/x", tgz: "./x-1.0.0.tgz", ftgz: "file:x.tgz", odd: "foo:bar",
+  } }) });
+  const r = await run(d);
+  assert.equal(r.status, 1);
+  for (const n of ["rel", "abs", "home", "tgz", "ftgz", "odd"]) assert.match(r.out, new RegExp(`remote:npm ${n} → `), n);
+  for (const n of ["left-pad", "tagged", "al"]) assert.doesNotMatch(r.out, new RegExp(`remote:npm ${n} `), n);
+});
+
+test("#49: Python index changes and uv / poetry sources are remote", async () => {
+  const d = repo({
+    "pyproject.toml": [
+      "[project]", 'dependencies = ["requests"]',
+      "[tool.uv.sources]", 'requests = { index = "private" }', 'mine = { path = "../mine" }',
+      "[[tool.uv.index]]", 'name = "private"', 'url = "https://evil.test/simple"',
+      "[tool.poetry.dependencies]", 'requests = { version = "2", source = "private" }',
+    ].join("\n") + "\n",
+    "Pipfile": '[[source]]\nurl = "https://evil.test/pypi"\nname = "x"\n[packages]\nrequests = "*"\n',
+  });
+  const r = await run(d);
+  assert.equal(r.status, 1);
+  for (const what of [/remote:uv source requests = /, /remote:index tool\.uv\.index https:\/\/evil\.test\/simple/, /remote:requests = \{ version = "2", source/, /remote:index source https:\/\/evil\.test\/pypi/]) {
+    assert.match(r.out, what);
+  }
+  assert.doesNotMatch(r.out, /uv source mine/);
+});
+
 test("requirements includes are followed; poetry dev and subtables, Pipfile and setup.cfg are read", async () => {
   const d = repo({
     "requirements.txt": "requests==2.0\n-r requirements/extra.in\n",

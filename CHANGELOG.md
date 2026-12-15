@@ -134,6 +134,11 @@ l'interface d'installation, le patch jamais.
   `templates/design-path-*.md`, lus seulement quand ce chemin est choisi.
 
 ### Corrigé
+- Sécurité (#49) : `tests` devient un check obligatoire avec `gate` (`dm-init`) ; la CI lit la commande `full`
+  dans l'`AGENTS.md` de la branche de base, pas dans celui de la PR ; `dm-deps` ne tient pour dépendance de
+  registre qu'une plage semver, une étiquette ou un alias `npm:` (chemins, archives et protocoles inconnus sont
+  distants) et signale les index Python ajoutés ou changés (`[[source]]`, `[[tool.uv.index]]`,
+  `[tool.uv.sources]`, `source =` de Poetry).
 - `/dm-ship` en mode `auto` attend les checks de la PR avant de fusionner. Il fusionnait
   aussitôt : refusé par un `next` protégé avec check obligatoire (à chaque ticket), ou
   fusion sans contrôle ailleurs. Même délai d'enregistrement des checks que `/dm-release`.

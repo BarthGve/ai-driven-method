@@ -49,9 +49,12 @@ function npmDeps(text) {
   for (const k of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"]) {
     for (const [name, spec] of Object.entries(j[k] || {})) {
       const s = String(spec).trim();
-      if (/^(file:|link:|workspace:|portal:)/.test(s)) continue; // local code, reviewed in the diff
-      if (/^(git\+|git:|github:|gitlab:|bitbucket:|https?:)/.test(s) || /^[\w.-]+\/[\w.-]+(#.*)?$/.test(s)) { out.add(remote(`npm ${name} → ${s}`)); continue; }
-      const alias = s.match(/^npm:((?:@[^/@]+\/)?[^@]+)/); // "npm:real-name@^1"
+      const tarball = /\.(tgz|tar\.gz|tar)$/i.test(s);
+      if (/^(file:|link:|workspace:|portal:)/.test(s) && !tarball) continue; // local code, reviewed in the diff
+      const alias = s.match(/^npm:((?:@[^/@]+\/)?[^@]+)(@[\w.^~<>=*|\s-]*)?$/); // "npm:real-name@^1"
+      // Allowlist: a semver range or a dist-tag (no "/", ":", path or archive). Anything else — git, URL,
+      // GitHub shorthand, local path or tarball, unknown protocol — cannot be checked here: remote.
+      if (!alias && (tarball || !/^[\w.^~<>=*|\s-]*$/.test(s))) { out.add(remote(`npm ${name} → ${s}`)); continue; }
       out.add(`npm:${alias ? alias[1] : name}`);
     }
   }
@@ -95,7 +98,7 @@ function tomlArray(lines, i) {
 }
 const tableDep = (key, value, out) => { // poetry / Pipfile `name = "^1"` or `name = { git = … }`
   if (key.toLowerCase() === "python") return;
-  if (/\b(git|url)\s*=/.test(value)) { out.add(remote(`${key} = ${value.trim()}`)); return; }
+  if (/\b(git|url|source|index)\s*=/.test(value)) { out.add(remote(`${key} = ${value.trim()}`)); return; }
   if (/\bpath\s*=/.test(value)) return;
   out.add(norm(key));
 };
@@ -106,6 +109,18 @@ function tomlDeps(text) {
   const DEP_TABLE = /^(tool\.poetry(\.group\.[^.]+)?\.(dev-)?dependencies|packages|dev-packages)$/;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].replace(/\s+#.*$/, "");
+    // Package indexes ([[source]], [[tool.poetry.source]], [[tool.uv.index]]): a new or changed URL is a new
+    // place packages come from — remote. Unchanged ones exist at the base too and are not "added".
+    const arr = line.match(/^\s*\[\[([^\]]+)\]\]\s*$/);
+    if (arr) {
+      table = "";
+      if (/^(source|tool\.poetry\.source|tool\.uv\.index)$/.test(arr[1].trim())) {
+        let url = "";
+        while (i + 1 < lines.length && !/^\s*\[/.test(lines[i + 1])) { const u = lines[++i].match(/^\s*url\s*=\s*["']([^"']+)["']/); if (u) url = u[1]; }
+        out.add(remote(`index ${arr[1].trim()} ${url}`));
+      }
+      continue;
+    }
     const t = line.match(/^\s*\[([^\]]+)\]\s*$/);
     if (t) {
       table = t[1].trim();
@@ -115,6 +130,11 @@ function tomlDeps(text) {
         while (i + 1 < lines.length && !/^\s*\[/.test(lines[i + 1])) body += lines[++i] + "\n";
         tableDep(sub[1], `{ ${body} }`, out);
       }
+      continue;
+    }
+    if (table === "tool.uv.sources") { // name = { git = … } / { url = … } / { index = … } / { path = … }
+      const k = line.match(/^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*=\s*(.*)$/);
+      if (k && !/\bpath\s*=/.test(k[2])) out.add(remote(`uv source ${k[1]} = ${k[2].trim()}`));
       continue;
     }
     if (DEP_TABLE.test(table)) {
