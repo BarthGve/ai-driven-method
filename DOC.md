@@ -210,6 +210,8 @@ The review ends with `Max severity: ...` and `Ship allowed: yes|no`. `/dm-ship` 
 - **Critical or major** → `Ship allowed: no` → ship blocked. Fix via `/dm-execute` (fix mode), then a new `/dm-review`.
 - Minor → ship allowed, follow-ups in a later cycle.
 
+**The verdict is not proof.** `Ship allowed: yes` and `Tree reviewed:` live in a file the branch itself carries: an agent could write them. In `Merge mode: manual` (the default) this only lets `/dm-ship` open the PR; the merge is the human's, backed by the server gate (`gate` and `tests`, run from the base branch's copy). Do not switch to `Merge mode: auto` before the review verdict is published as a required check by a dedicated GitHub App whose key is out of the agents' reach (#49).
+
 Upstream: plan validation (`validated: yes`) and board ready-gate (child in `ready` / `in progress` when `.dm/config.json` exists) block code the same way.
 
 ## Definition of Done (per ticket)
