@@ -55,7 +55,7 @@ function run(s, key = "s1/t1", env = {}) {
   return spawnSync("bash", [".dm/lib/dm-run.sh", key], {
     cwd: s.repo, encoding: "utf8",
     env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, DM_TEST: s.d, COST: s.cost,
-      DM_RUN_LOG_DIR: join(s.d, "logs"), DM_RUN_BUDGET_USD: "5", ...env },
+      DM_RUN_LOG_DIR: join(s.d, "logs"), DM_RUN_BUDGET_USD: "5", CI: "", GITHUB_ACTIONS: "", ...env },
   });
 }
 const calls = (s) => readFileSync(join(s.d, "calls.log"), "utf8").trim().split("\n").filter(Boolean);
@@ -127,6 +127,16 @@ test("not ready on the board → exit 1, no session", () => {
   const s = setup({ ready: false });
   const r = run(s);
   assert.equal(r.status, 1);
+  assert.equal(calls(s).length, 0);
+});
+
+test("s13b: refuses to run in CI, before any session", () => {
+  const s = setup();
+  for (const env of [{ CI: "true" }, { GITHUB_ACTIONS: "true" }]) {
+    const r = run(s, "s1/t1", env);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /maintainer's machine only/);
+  }
   assert.equal(calls(s).length, 0);
 });
 

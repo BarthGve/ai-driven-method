@@ -21,6 +21,8 @@ l'interface d'installation, le patch jamais.
   par critère, puis arrête ce qu'il a lancé. Il ne reçoit ni le diff ni les comptes rendus. `/dm-review`
   l'appelle après le reviewer ; `Evaluator verdict: fail` force `Ship allowed: no` et compte comme un round
   de la boucle bornée.
+- Identité du runner (s13b) : `dm-run.sh` tourne sur le poste du mainteneur avec sa CLI `claude` connectée,
+  ne manipule aucun identifiant et refuse de tourner en CI (`CI`, `GITHUB_ACTIONS`).
 - Exécution sans surveillance, première tranche (s13a) : `dm-run.sh <story>/<ticket>` enchaîne `/dm-execute`,
   `/dm-review` (correction bornée par `rounds-ok`) et `/dm-ship` en sessions `claude -p` non interactives,
   `--permission-mode dontAsk`, plafond en dollars par ticket (`DM_RUN_BUDGET_USD`), journaux hors du dépôt

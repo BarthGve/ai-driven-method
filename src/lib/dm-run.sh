@@ -14,6 +14,11 @@
 # leads back to its log: `git notes --ref=dm-runs show <commit>`.
 # Exit: 0 PR opened · 1 not ready / gate refused · 2 usage · 3 budget exhausted · 4 fix loop exhausted.
 set -euo pipefail
+# Identity (s13b, decided 15/12/2026): the maintainer's own logged-in `claude` CLI, on the maintainer's machine.
+# This script never reads, writes or passes a credential, and refuses to run in CI.
+if [ -n "${CI:-}" ] || [ -n "${GITHUB_ACTIONS:-}" ]; then
+  echo "dm-run: runs on the maintainer's machine only (s13b), not in CI" >&2; exit 2
+fi
 
 key="${1:-}"
 case "$key" in
