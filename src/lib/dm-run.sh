@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# dm-run — run one `ready` ticket unattended, on the maintainer's machine:
+#   /dm-execute → /dm-review (→ /dm-execute fix mode → /dm-review, bounded by dm-gate rounds-ok) → /dm-ship.
+# /dm-ship stays in the project's ship strategy: manual by default, so the run ends on an open PR, never a merge.
+#
+# Usage: bash .dm/lib/dm-run.sh <story-id>/<ticket-id>
+# Env:
+#   DM_RUN_BUDGET_USD  dollar cap for the whole ticket, all sessions together (default 5). It caps dollars, as
+#                      `claude --max-budget-usd` does, not tokens. Exhausted → stop, like the bounded fix loop.
+#   DM_RUN_LOG_DIR     where session logs go (default ~/.dm-runs/<repo>): outside the repo, never committed —
+#                      a stream-json log can hold whatever the session read.
+#   DM_RUN_MODEL       optional --model.   CLAUDE_BIN  the CLI to run (default claude; tests use a fake).
+# Each session's id is attached to the ticket's head commit as a local git note (ref dm-runs), so a commit
+# leads back to its log: `git notes --ref=dm-runs show <commit>`.
+# Exit: 0 PR opened · 1 not ready / gate refused · 2 usage · 3 budget exhausted · 4 fix loop exhausted.
+set -euo pipefail
+
+key="${1:-}"
+case "$key" in
+  ""|*[!A-Za-z0-9._/-]*|*..*|/*|*/|*/*/*) echo "usage: dm-run.sh <story-id>/<ticket-id>" >&2; exit 2 ;;
+  */*) ;;
+  *) echo "usage: dm-run.sh <story-id>/<ticket-id>" >&2; exit 2 ;;
+esac
+story="${key%%/*}"; ticket="${key#*/}"
+CLAUDE="${CLAUDE_BIN:-claude}"
+budget="${DM_RUN_BUDGET_USD:-5}"
+case "$budget" in ""|*[!0-9.]*|*.*.*) echo "dm-run: DM_RUN_BUDGET_USD must be a positive number" >&2; exit 2 ;; esac
+
+root="$(git rev-parse --show-toplevel)"; cd "$root"
+wt="$root/.worktrees/$story/$ticket"
+logdir="${DM_RUN_LOG_DIR:-$HOME/.dm-runs/$(basename "$root")}/$story/$ticket/$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$logdir"; chmod 700 "$logdir"
+report="$logdir/report.md"
+
+bash .dm/lib/dm-board.sh require-ready "$key" || { echo "dm-run: $key is not 'ready' on the board" >&2; exit 1; }
+
+spent=0
+left() { awk -v b="$budget" -v s="$spent" 'BEGIN { l = b - s; if (l <= 0) print 0; else printf "%.4f", l }'; }
+
+# step <name> <prompt>: one non-interactive session, capped by what is left of the budget.
+step() {
+  local name="$1" prompt="$2" id log cost cap
+  cap="$(left)"
+  [ "$cap" = 0 ] && finish 3 "budget exhausted (\$$budget spent before $name)"
+  id="$(node -e 'console.log(crypto.randomUUID())')"
+  log="$logdir/$name-$id.jsonl"
+  # dontAsk: anything the project's permission rules do not allow is refused, never prompted.
+  # Never bypassPermissions / --dangerously-skip-permissions.
+  "$CLAUDE" -p "$prompt" --session-id "$id" --permission-mode dontAsk --max-budget-usd "$cap" \
+    --output-format stream-json --verbose ${DM_RUN_MODEL:+--model "$DM_RUN_MODEL"} > "$log" 2>> "$logdir/stderr.log" || true
+  cost="$(node -e '
+    const lines = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").reverse();
+    for (const l of lines) { try { const e = JSON.parse(l); if (e.type === "result") { console.log(+e.total_cost_usd || 0); process.exit(0); } } catch {} }
+    console.log(0);' "$log")"
+  spent="$(awk -v s="$spent" -v c="$cost" 'BEGIN { printf "%.4f", s + c }')"
+  printf '%s\t%s\t%s\n' "$name" "$id" "$cost" >> "$logdir/sessions.tsv"
+  if [ -d "$wt" ]; then
+    git -C "$wt" notes --ref=dm-runs append -m "Session: $id ($name) log: $log" HEAD 2>/dev/null || true
+  fi
+}
+
+finish() {
+  local code="$1" msg="$2" pr=""
+  pr="$(gh pr view "feature/$story/$ticket" --json url --jq .url 2>/dev/null || true)"
+  {
+    echo "# dm-run $key"
+    echo "Result: $msg"
+    echo "Spent: \$$spent of \$$budget"
+    echo "PR: ${pr:-none}"
+    echo "Sessions (step, id, cost):"
+    cat "$logdir/sessions.tsv" 2>/dev/null || true
+  } > "$report"
+  cat "$report"
+  exit "$code"
+}
+
+step execute "/dm-execute $story $ticket"
+while :; do
+  step review "/dm-review $story $ticket"
+  [ -d "$wt" ] || finish 1 "no ticket worktree after /dm-execute ($wt)"
+  if (cd "$wt" && bash .dm/lib/dm-gate.sh ship-allowed "$key" >/dev/null 2>&1); then break; fi
+  (cd "$wt" && bash .dm/lib/dm-gate.sh rounds-ok "$key") || finish 4 "fix loop exhausted: maintainer arbitration needed (docs/reviews/$key.md)"
+  step fix "/dm-execute $story $ticket"
+done
+step ship "/dm-ship $story $ticket"
+finish 0 "shipped (merge stays manual)"

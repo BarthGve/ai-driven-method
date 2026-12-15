@@ -482,3 +482,28 @@ s01 à s06, s12.
 - Coût d'Actions : un agent qui code dans un runner consomme des dizaines de minutes par ticket. Défaut à évaluer
   dans le découpage : exécution sur le poste du mainteneur (ou un runner auto-hébergé), GitHub Actions ne gardant
   que la porte de s01.
+
+### Découpage (15/12/2026)
+Complexité 5 : découpée avant planification en trois stories. s13 reste ouverte (#29) tant que s13c n'a pas
+mesuré le critère de sortie. Issues : s13a #43, s13b #44, s13c #45.
+
+#### s13a-local-runner — Exécuter un ticket `ready` sans surveillance, sur le poste du mainteneur
+`bash .dm/lib/dm-run.sh <story>/<ticket>` enchaîne `/dm-execute` → `/dm-review` (→ correction, bornée par
+`dm-gate rounds-ok`) → `/dm-ship`, chaque étape en session `claude -p` non interactive.
+- [ ] Refus si le ticket n'est pas `ready` ; `--permission-mode dontAsk` (jamais de contournement des permissions).
+- [ ] Plafond en dollars par ticket (`DM_RUN_BUDGET_USD`, toutes sessions confondues, via `--max-budget-usd`) ;
+      dépassement = arrêt, comme la boucle bornée. Le plafond est en dollars, pas en tokens.
+- [ ] Journal de chaque session hors du dépôt (`~/.dm-runs/`), relié au commit de tête du ticket par une note git
+      locale (`git notes --ref=dm-runs`), jamais commité.
+- [ ] Rapport final : résultat, dépense, PR, sessions. Aucune fusion : `/dm-ship` garde la stratégie du projet.
+Complexité 3. Dépendances : s04, s12.
+
+#### s13b-runner-identity — Choisir l'identité du runner
+Décision du mainteneur : CLI connectée au compte du mainteneur sur son poste, ou clé API dédiée (variable
+d'environnement, jamais dans un fichier ni un log) ; runner auto-hébergé ou GitHub Actions (coût en minutes, voir s01).
+Complexité 2. Dépendances : s13a.
+
+#### s13c-unattended-pilot — Mesurer le critère de sortie sur un lot réel
+Lancer s13a sur un lot entier d'un projet réel ; compter les tickets arrivés en PR verte sans intervention
+(objectif > 80 %) et les régressions sur la matrice des droits (objectif 0) ; consigner le résultat dans l'issue #29.
+Complexité 2. Dépendances : s13a, s13b, s10.
