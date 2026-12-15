@@ -18,6 +18,11 @@ l'interface d'installation, le patch jamais.
   depuis une valeur, JS/TS et Python), sur ce que la PR ajoute seulement, puis l'audit des
   dépendances d'exécution (`AUDIT_LEVEL`, `high` par défaut). `quality-bar` fait lire ces rapports au
   reviewer et classe un constat bloquant en `critical`. `/dm-architect` note les commandes locales.
+- Garde des dépendances : `.dm/lib/dm-deps.sh` compare les manifestes (`package.json`,
+  `pyproject.toml`, `requirements*.txt`) à la base et interroge npm ou PyPI pour chaque dépendance
+  ajoutée. Paquet inexistant ou publié il y a moins de `DEPS_MIN_AGE_DAYS` jours (7) : refus ;
+  sans dépôt source : avertissement. Lancé par la CI (job `gate`) et par l'implementer avant le
+  commit (`--staged`). Le plan nomme et justifie chaque nouvelle dépendance (`quality-bar` : dérive `major`).
 - Boucle de correction bornée : au plus 5 tours de revue refusés par ticket (`MAX_FIX_ROUNDS`
   dans `dm-gate.sh`, porte `dm-gate.sh rounds-ok <story>/<ticket>`). Au 5e, le reviewer écrit un
   « Stop diagnosis » et `/dm-execute` s'arrête sans relancer l'implementer ni toucher au board ;

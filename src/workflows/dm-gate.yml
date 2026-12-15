@@ -20,6 +20,9 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    env:
+      # A dependency first released less than this many days ago is refused. Set by /dm-architect.
+      DEPS_MIN_AGE_DAYS: 7
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
@@ -44,6 +47,7 @@ jobs:
           fi
           # A PR must not loosen the gate that judges it: run the base branch's copy of the scripts.
           if git cat-file -e "$BASE_SHA:.dm/lib/dm-gate.sh" 2>/dev/null; then
+            rm -rf .dm/lib # files the PR added there must not survive next to the base copy
             git checkout "$BASE_SHA" -- .dm/lib
           else
             echo "::warning::no .dm/lib/dm-gate.sh on $BASE_REF yet — this first run uses the PR's own copy"
@@ -52,6 +56,13 @@ jobs:
             | bash .dm/lib/dm-gate.sh pre-push
           # Every sealed oracle still matches its seal (no-op while no plan carries an oracle: line).
           if [ -f .dm/lib/dm-oracle.sh ]; then bash .dm/lib/dm-oracle.sh verify; fi
+
+      # Every dependency the PR adds exists, is at least DEPS_MIN_AGE_DAYS old, has a source repo (warning).
+      - name: Added dependencies (registries, read-only)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -f .dm/lib/dm-deps.sh ]; then bash .dm/lib/dm-deps.sh --base "$BASE_SHA"; fi
 
       - name: Secrets in the PR commits (gitleaks)
         env:

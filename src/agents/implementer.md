@@ -25,6 +25,8 @@ refactor, neutralize the invariant or record the visual check), then tick that
 task's checkbox in docs/plans/<story-id>.md. No commit per task; never touch
 other tickets' tasks.
 
+If the ticket adds a dependency, it must be one the plan names and justifies; before the commit, run `bash .dm/lib/dm-deps.sh --staged` (it checks each added package exists, is old enough, has a source repository). A failure means stop: do not swap in a look-alike, report it. No network here: it warns and the CI checks.
+
 When every task of **this ticket** is done: run `fast` then `full` through the witness (tdd-skill), then **one single commit for the ticket**, tests green. It carries this ticket's code and the plan file with that ticket's checkboxes ticked. A ticket is one commit — a ticket of five tasks does not make five commits. Only split when the ticket contains something you would want to revert on its own, typically a migration.
 
 Never edit a file listed in the plan's `## Oracle` section: those acceptance tests are sealed. If one looks wrong or blocks you, stop and report it as a blocker; changing an oracle is the maintainer's revalidation (`/dm-plan`), and the commit hook and CI refuse it anyway.
