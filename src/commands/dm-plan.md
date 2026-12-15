@@ -35,7 +35,8 @@ Every ticket **must** carry:
 Proceed as follows:
 1. Isolate the target story and its acceptance criteria.
 2. Break it into ordered tickets with dependencies, tasks under each ticket, run interdicts, size, and estimate. Lean on the research: real files, verified APIs, known traps. A behavior, business rule, data contract or interaction must name the test that can fail. A purely presentational task may instead name a focused visual/browser check plus lint and typecheck.
-3. Anticipate the touched files and the test strategy per ticket. If the story is scored complexity 5, or the plan grows past roughly ten tickets, the story is too big: propose a US split instead of a bloated plan.
+3. Authorization: when the story touches permissions, roles, ownership or row/column access, the plan lists an authorization case file (`tests/authz-cases.json`, format and template in the `authz-matrix` skill, `templates/authz-cases.json`) in `## Oracle`, written now with the maintainer: every profile has at least one refusal case, every owned resource a cross-owner case. No case file → the plan cannot be validated.
+   Anticipate the touched files and the test strategy per ticket. If the story is scored complexity 5, or the plan grows past roughly ten tickets, the story is too big: propose a US split instead of a bloated plan.
 4. If planning forces a structural choice, record an ADR in `docs/decisions/` (@templates/adr.md).
 5. Write the plan to `docs/plans/<id>.md`, frontmatter `validated: no`. Include a US total: sum of estimates + size mix.
 6. Validation checkpoint (AskUserQuestion): "Validate this plan?" — options: Validate / I'll review it first.

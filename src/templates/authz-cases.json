@@ -1,0 +1,30 @@
+{
+  "base": {
+    "projects": [
+      { "id": 1, "name": "Alpha", "owner": 2 },
+      { "id": 2, "name": "Beta", "owner": 3 }
+    ],
+    "invoices": [
+      { "id": 1, "project": 1, "amount": 120 },
+      { "id": 2, "project": 2, "amount": 80 }
+    ]
+  },
+  "profils": {
+    "admin": { "id": 1, "role": "admin" },
+    "owner_alpha": { "id": 2, "role": "member" },
+    "owner_beta": { "id": 3, "role": "member" },
+    "anonymous": { "id": null, "role": null }
+  },
+  "cas": [
+    { "nom": "admin reads every project", "profil": "admin", "table": "projects", "droits": "R", "attendu": true },
+    { "nom": "admin deletes a project", "profil": "admin", "table": "projects", "ligne": 2, "droits": "D", "attendu": true },
+    { "nom": "owner reads and edits own project", "profil": "owner_alpha", "table": "projects", "ligne": 1, "droits": "RU", "attendu": true },
+    { "nom": "owner cannot read another owner's project (IDOR)", "profil": "owner_alpha", "table": "projects", "ligne": 2, "droits": "RU", "attendu": false },
+    { "nom": "owner cannot delete own project", "profil": "owner_alpha", "table": "projects", "ligne": 1, "droits": "D", "attendu": false },
+    { "nom": "owner cannot raise an invoice amount", "profil": "owner_alpha", "table": "invoices", "ligne": 1, "colonne": "amount", "apres": { "valeurs": { "amount": 1 } }, "droits": "U", "attendu": false },
+    { "nom": "other owner cannot read Alpha's invoices", "profil": "owner_beta", "table": "invoices", "ligne": 1, "droits": "R", "attendu": false },
+    { "nom": "admin creates an invoice", "profil": "admin", "table": "invoices", "apres": { "valeurs": { "project": 1, "amount": 10 } }, "droits": "C", "attendu": true },
+    { "nom": "admin cannot delete an invoice", "profil": "admin", "table": "invoices", "ligne": 1, "droits": "D", "attendu": false },
+    { "nom": "anonymous reads nothing", "profil": "anonymous", "table": "projects", "droits": "CRUD", "attendu": false }
+  ]
+}

@@ -65,7 +65,7 @@ translated wording do not each need their own component test.
 **Anything shared is proven once at itself, and once at its callers that it is applied.**
 
 - A rule is proven beside the rule. Tests at the edges routinely replace the layer underneath with a double: the real rule never runs, so the test proves the plumbing and nothing about the rule. Never accept "the endpoint is tested, therefore the rule is tested" — one edge test for the plumbing is enough.
-- The actors a rule distinguishes are enumerated **once, at the rule**. Each caller gets a single refusal witness, proof that the rule is invoked at all — never a re-enumeration. A matrix repeated at N callers multiplies the suite by N and exercises the same decision through a different door.
+- The actors a rule distinguishes are enumerated **once, at the rule**. For a permission rule that enumeration is the story's case file, played exhaustively (skill authz-matrix). Each caller gets a single refusal witness, proof that the rule is invoked at all — never a re-enumeration. A matrix repeated at N callers multiplies the suite by N and exercises the same decision through a different door.
 
 ## The cost the suite pays
 

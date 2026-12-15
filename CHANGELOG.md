@@ -7,6 +7,11 @@ l'interface d'installation, le patch jamais.
 ## Non publié
 
 ### Ajouté
+- Matrice des droits : gabarit `authz-cases.json` (base, profils, cas : `profil`, `table`, `droits` CRUD,
+  `attendu`, `ligne`, `colonne`, `apres.valeurs`, repris des `cas_droits.json` des projets Grist) et skill
+  `authz-matrix` (un test paramétré joue chaque cas contre la vraie règle ; un refus vérifie que rien n'a été
+  écrit ni lu). `/dm-plan` l'exige en oracle pour toute story d'autorisation ; `quality-bar` classe son
+  absence en `critical`.
 - Vérification de l'oracle : `dm-oracle.sh verify [--index] [<story>…]` recalcule l'empreinte et nomme
   les fichiers changés depuis le scellement. Le hook pre-commit refuse un oracle indexé qui ne
   correspond plus, la CI vérifie tous les plans scellés (script de la branche de base). Hors branche de
