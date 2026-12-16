@@ -177,6 +177,18 @@ test("TOML is read by tomllib: dotted keys, quoted or spaced headers cannot hide
   assert.doesNotMatch(r2.out, /mine/);
 });
 
+test("spec tables are deny by default: file, editable without path, unknown keys are remote", async () => {
+  const d = repo({ "Pipfile": [
+    "[packages]", 'requests = { version = "*", markers = "os_name == \'posix\'" }',
+    'arch = { file = "https://x.test/arch.tar.gz" }', 'ed = { editable = true, ref = "main" }', 'odd = { mirror = "https://x.test" }',
+    'mine = { path = ".", editable = true }',
+  ].join("\n") + "\n" });
+  const r = await run(d);
+  assert.equal(r.status, 1);
+  for (const n of ["arch", "ed", "odd"]) assert.match(r.out, new RegExp(`remote:${n} = `), n);
+  assert.doesNotMatch(r.out, /remote:requests|remote:mine/);
+});
+
 test("TOML that python3 cannot read fails closed", async () => {
   const d = repo({ "pyproject.toml": "[project\ndependencies = [\n" });
   const r = await run(d);

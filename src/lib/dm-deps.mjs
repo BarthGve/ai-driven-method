@@ -104,11 +104,19 @@ const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
 const arr = (v) => (Array.isArray(v) ? v : []);
 const js = (v) => JSON.stringify(v);
 // poetry / Pipfile `name = "^1"` or `name = { git = … }` (a list of such tables for multiple constraints).
+// Deny by default: a spec table may only carry keys that constrain a registry release; a local `path`
+// (with develop / editable) is local code. Any other key (git, url, file, source, index, unknown) is remote.
+const REGISTRY_KEYS = new Set(["version", "markers", "extras", "python", "optional", "allow-prereleases", "allows-prereleases",
+  "platform", "sys_platform", "platform_machine", "platform_system", "os_name", "implementation_name"]);
+const LOCAL_KEYS = new Set(["path", "develop", "editable", "extras", "markers", "optional", "python", "platform"]);
 const tableDep = (key, value, out) => {
   if (key.toLowerCase() === "python") return;
   const specs = Array.isArray(value) ? value : [value];
-  if (specs.some((s) => typeof s === "object" && s && ["git", "url", "source", "index"].some((k) => k in s))) { out.add(remote(`${key} = ${js(value)}`)); return; }
-  if (specs.every((s) => typeof s === "object" && s && "path" in s)) return;
+  const tables = specs.filter((s) => typeof s === "object" && s);
+  const local = (t) => "path" in t && Object.keys(t).every((k) => LOCAL_KEYS.has(k));
+  const registry = (t) => Object.keys(t).every((k) => REGISTRY_KEYS.has(k));
+  if (tables.some((t) => !local(t) && !registry(t))) { out.add(remote(`${key} = ${js(value)}`)); return; }
+  if (tables.length && tables.length === specs.length && tables.every(local)) return;
   out.add(norm(key));
 };
 function tomlDeps(text, f) {
