@@ -11,7 +11,7 @@
 // from git, a URL or another index fails: no registry vouches for it.
 // Registries, read-only and without a token: $NPM_REGISTRY (https://registry.npmjs.org), $PYPI_URL (https://pypi.org).
 // No network: a warning locally, a failure in CI ($CI set) — the CI is the gate.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
@@ -89,77 +89,52 @@ function reqDeps(text, f, read, out = new Set(), seen = new Set([f])) {
   }
   return out;
 }
-// TOML subset: [table] headers, `key = value` lines and string arrays (possibly multi-line).
-function tomlArray(lines, i) {
-  let chunk = lines[i].slice(lines[i].indexOf("[") + 1);
-  const closed = (c) => c.replace(/"[^"]*"|'[^']*'/g, "").includes("]");
-  while (!closed(chunk) && i + 1 < lines.length) chunk += "\n" + lines[++i].replace(/\s+#.*$/, "");
-  return { items: [...chunk.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]), end: i };
+// TOML (pyproject.toml, Pipfile) is read by Python's own parser, tomllib (Python ≥ 3.11): no hand-written
+// subset for a dotted key, a quoted or spaced header to slip past. No usable python3 → fail, never guess.
+function readToml(text, f) {
+  const r = spawnSync("python3", ["-I", "-c", "import sys, json, tomllib; print(json.dumps(tomllib.loads(sys.stdin.read())))"],
+    { input: text, encoding: "utf8" });
+  if (r.status !== 0) {
+    console.error(`dm-deps: FAIL cannot read ${f}: needs python3 ≥ 3.11 (tomllib) and valid TOML. ${(r.stderr || r.error?.message || "").trim().split("\n").pop()}`);
+    process.exit(1);
+  }
+  return JSON.parse(r.stdout);
 }
-const tableDep = (key, value, out) => { // poetry / Pipfile `name = "^1"` or `name = { git = … }`
+const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+const arr = (v) => (Array.isArray(v) ? v : []);
+const js = (v) => JSON.stringify(v);
+// poetry / Pipfile `name = "^1"` or `name = { git = … }` (a list of such tables for multiple constraints).
+const tableDep = (key, value, out) => {
   if (key.toLowerCase() === "python") return;
-  if (/\b(git|url|source|index)\s*=/.test(value)) { out.add(remote(`${key} = ${value.trim()}`)); return; }
-  if (/\bpath\s*=/.test(value)) return;
+  const specs = Array.isArray(value) ? value : [value];
+  if (specs.some((s) => typeof s === "object" && s && ["git", "url", "source", "index"].some((k) => k in s))) { out.add(remote(`${key} = ${js(value)}`)); return; }
+  if (specs.every((s) => typeof s === "object" && s && "path" in s)) return;
   out.add(norm(key));
 };
-function tomlDeps(text) {
+function tomlDeps(text, f) {
   const out = new Set();
-  let table = "";
-  const lines = (text || "").split("\n");
-  const DEP_TABLE = /^(tool\.poetry(\.group\.[^.]+)?\.(dev-)?dependencies|packages|dev-packages)$/;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].replace(/\s+#.*$/, "");
-    // Package indexes ([[source]], [[tool.poetry.source]], [[tool.uv.index]]): a new or changed URL is a new
-    // place packages come from — remote. Unchanged ones exist at the base too and are not "added".
-    const arr = line.match(/^\s*\[\[([^\]]+)\]\]\s*$/);
-    if (arr) {
-      table = "";
-      if (/^(source|tool\.poetry\.source|tool\.uv\.index)$/.test(arr[1].trim())) {
-        let url = "";
-        while (i + 1 < lines.length && !/^\s*\[/.test(lines[i + 1])) { const u = lines[++i].match(/^\s*url\s*=\s*["']([^"']+)["']/); if (u) url = u[1]; }
-        out.add(remote(`index ${arr[1].trim()} ${url}`));
-      }
-      continue;
-    }
-    const t = line.match(/^\s*\[([^\]]+)\]\s*$/);
-    if (t) {
-      table = t[1].trim();
-      const sub = table.match(/^tool\.poetry(?:\.group\.[^.]+)?\.(?:dev-)?dependencies\.([A-Za-z0-9._-]+)$/);
-      if (sub) { // [tool.poetry.dependencies.foo] then its keys
-        let body = "";
-        while (i + 1 < lines.length && !/^\s*\[/.test(lines[i + 1])) body += lines[++i] + "\n";
-        tableDep(sub[1], `{ ${body} }`, out);
-      }
-      continue;
-    }
-    // uv: every key of [tool.uv.sources] (bare or quoted) and of its subtables, and any index / source /
-    // find-links key of [tool.uv], is a place packages come from. Only a local `path` source is skipped.
-    if (table === "tool.uv.sources") {
-      const k = line.match(/^\s*("[^"]+"|'[^']+'|[A-Za-z0-9][A-Za-z0-9._-]*)\s*=\s*(.*)$/);
-      if (k && !/^\s*\{[^}]*\bpath\s*=[^}]*\}\s*$/.test(k[2])) out.add(remote(`uv source ${k[1]} = ${k[2].trim()}`));
-      continue;
-    }
-    if (table.startsWith("tool.uv.sources.")) {
-      if (/^\s*[\w-]+\s*=/.test(line) && !/^\s*path\s*=/.test(line)) out.add(remote(`uv source [${table}] ${line.trim()}`));
-      continue;
-    }
-    if (table === "tool.uv") {
-      const k = line.match(/^\s*([\w-]+)\s*=\s*(.*)$/);
-      if (k && /index|source|find-links/.test(k[1])) out.add(remote(`uv ${k[1]} = ${k[2].trim()}`));
-      continue;
-    }
-    if (DEP_TABLE.test(table)) {
-      const k = line.match(/^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*=\s*(.*)$/);
-      if (k) tableDep(k[1], k[2], out);
-      continue;
-    }
-    const isList = (table === "project" && /^\s*dependencies\s*=\s*\[/.test(line))
-      || ((table === "project.optional-dependencies" || table === "dependency-groups" || table === "build-system")
-        && /^\s*[A-Za-z0-9._-]+\s*=\s*\[/.test(line));
-    if (!isList) continue;
-    const { items, end } = tomlArray(lines, i);
-    i = end;
-    for (const it of items) pyReq(it, out);
+  if (!(text || "").trim()) return out;
+  const t = readToml(text, f);
+  const tool = obj(t.tool), poetry = obj(tool.poetry), uv = obj(tool.uv);
+  // PEP 621 / 735 / 518 lists of requirement strings ({ include-group = … } entries are not packages).
+  const reqs = [...arr(obj(t.project).dependencies), ...Object.values(obj(obj(t.project)["optional-dependencies"])).flatMap(arr),
+    ...Object.values(obj(t["dependency-groups"])).flatMap(arr), ...arr(obj(t["build-system"]).requires)];
+  for (const r of reqs) if (typeof r === "string") pyReq(r, out);
+  // poetry tables and Pipfile categories: name → spec.
+  const tables = [poetry.dependencies, poetry["dev-dependencies"], ...Object.values(obj(poetry.group)).map((g) => obj(g).dependencies),
+    t.packages, t["dev-packages"]];
+  for (const tb of tables) for (const [k, v] of Object.entries(obj(tb))) tableDep(k, v, out);
+  // Package indexes: a new or changed one is a new place packages come from. Unchanged ones exist at the base too.
+  for (const [name, list] of [["source", t.source], ["tool.poetry.source", poetry.source], ["tool.uv.index", uv.index]]) {
+    for (const s of arr(list)) out.add(remote(`index ${name} ${obj(s).url ?? js(s)}`));
+  }
+  // uv sources: every entry but a local `path` one; any other uv key about indexes, sources or find-links.
+  for (const [k, v] of Object.entries(obj(uv.sources))) {
+    const specs = Array.isArray(v) ? v : [v];
+    if (!specs.every((s) => "path" in obj(s))) out.add(remote(`uv source ${k} = ${js(v)}`));
+  }
+  for (const [k, v] of Object.entries(uv)) {
+    if (k !== "sources" && k !== "index" && /index|source|find-links/.test(k)) out.add(remote(`uv ${k} = ${js(v)}`));
   }
   return out;
 }
@@ -183,7 +158,7 @@ function setupCfgDeps(text) {
 }
 const parse = (f, text, read) =>
   f.endsWith("package.json") ? npmDeps(text)
-  : f.endsWith("pyproject.toml") || f.endsWith("Pipfile") ? tomlDeps(text)
+  : f.endsWith("pyproject.toml") || f.endsWith("Pipfile") ? tomlDeps(text, f)
   : f.endsWith("setup.cfg") ? setupCfgDeps(text)
   : reqDeps(text, f, read);
 

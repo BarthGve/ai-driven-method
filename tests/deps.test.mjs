@@ -153,10 +153,35 @@ test("#49: Python index changes and uv / poetry sources are remote", async () =>
   });
   const r = await run(d);
   assert.equal(r.status, 1);
-  for (const what of [/remote:uv source requests = /, /remote:uv source "quoted"/, /remote:uv source \[tool\.uv\.sources\.sub\] git/, /remote:uv extra-index-url/, /remote:index tool\.uv\.index https:\/\/evil\.test\/simple/, /remote:requests = \{ version = "2", source/, /remote:index source https:\/\/evil\.test\/pypi/]) {
+  for (const what of [/remote:uv source requests = /, /remote:uv source quoted = /, /remote:uv source sub = /, /remote:uv extra-index-url = /, /remote:index tool\.uv\.index https:\/\/evil\.test\/simple/, /remote:requests = \{"version":"2","source"/, /remote:index source https:\/\/evil\.test\/pypi/]) {
     assert.match(r.out, what);
   }
   assert.doesNotMatch(r.out, /uv source mine/);
+});
+
+test("TOML is read by tomllib: dotted keys, quoted or spaced headers cannot hide a source", async () => {
+  const dotted = repo({ "pyproject.toml": [
+    "[project]", 'dependencies = ["requests"]',
+    "[tool]", 'uv.sources.requests = { git = "https://x.test/a.git" }', 'uv.index-url = "https://evil.test/simple"',
+  ].join("\n") + "\n" });
+  const r1 = await run(dotted);
+  assert.equal(r1.status, 1);
+  for (const what of [/remote:uv source requests = /, /remote:uv index-url = /]) assert.match(r1.out, what);
+  const quoted = repo({ "pyproject.toml": [
+    "[project]", 'dependencies = ["requests"]',
+    '[ tool . "uv" . sources ]', 'requests = { url = "https://x.test/b.whl" }', 'mine = { path = "../mine" }',
+  ].join("\n") + "\n" });
+  const r2 = await run(quoted);
+  assert.equal(r2.status, 1);
+  assert.match(r2.out, /remote:uv source requests = /);
+  assert.doesNotMatch(r2.out, /mine/);
+});
+
+test("TOML that python3 cannot read fails closed", async () => {
+  const d = repo({ "pyproject.toml": "[project\ndependencies = [\n" });
+  const r = await run(d);
+  assert.equal(r.status, 1);
+  assert.match(r.out, /cannot read pyproject\.toml: needs python3 ≥ 3\.11 \(tomllib\) and valid TOML/);
 });
 
 test("requirements includes are followed; poetry dev and subtables, Pipfile and setup.cfg are read", async () => {
