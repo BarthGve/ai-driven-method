@@ -150,6 +150,15 @@ test("a CLI without dontAsk is refused before any session or spend", () => {
   assert.equal(calls(s).length, 0);
 });
 
+test("a session that ends in error stops the run", () => {
+  const s = setup();
+  writeFileSync(join(s.bin, "claude"), `#!/usr/bin/env bash\n[ "\${1:-}" = --help ] && { echo dontAsk; exit 0; }\necho "$*" >> "$DM_TEST/calls.log"\necho '{"type":"result","is_error":true,"total_cost_usd":0,"result":"Not logged in"}'\n`);
+  const r = run(s);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout + r.stderr, /session execute failed: Not logged in/);
+  assert.equal(calls(s).length, 1);
+});
+
 test("bad key or budget → usage exit 2", () => {
   const s = setup();
   for (const k of ["s1", "s1/t1/x", "../x", "s1/t 1", "/s1/t1"]) assert.equal(run(s, k).status, 2, k);

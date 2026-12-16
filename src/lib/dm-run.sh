@@ -75,6 +75,13 @@ step() {
   if [ -d "$wt" ]; then
     git -C "$wt" notes --ref=dm-runs append -m "Session: $id ($name) log: $log" HEAD 2>/dev/null || true
   fi
+  # A session that ended in error (not logged in, API error, budget cap) did not do its step: stop here.
+  local err
+  err="$(node -e '
+    const lines = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").reverse();
+    for (const l of lines) { try { const e = JSON.parse(l); if (e.type === "result") { if (e.is_error) console.log(String(e.result || e.subtype).split("\n")[0].slice(0, 200)); process.exit(0); } } catch {} }' "$log")"
+  [ -n "$err" ] && finish 1 "session $name failed: $err"
+  return 0
 }
 
 finish() {
