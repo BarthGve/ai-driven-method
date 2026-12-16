@@ -14,6 +14,7 @@ const RUN = join(ROOT, "src/lib/dm-run.sh");
 // /dm-review appends a verdict taken from the VERDICTS file (one per review, in order).
 const FAKE_CLAUDE = `#!/usr/bin/env bash
 set -eu
+[ "\${1:-}" = --help ] && { echo '--permission-mode <mode> (choices: "default", "dontAsk")'; exit 0; }
 echo "$*" >> "$DM_TEST/calls.log"
 prompt="$2"
 case "$prompt" in
@@ -137,6 +138,15 @@ test("s13b: refuses to run in CI, before any session", () => {
     assert.equal(r.status, 2);
     assert.match(r.stderr, /maintainer's machine only/);
   }
+  assert.equal(calls(s).length, 0);
+});
+
+test("a CLI without dontAsk is refused before any session or spend", () => {
+  const s = setup();
+  writeFileSync(join(s.bin, "claude"), `#!/usr/bin/env bash\n[ "\${1:-}" = --help ] && { echo 'choices: "acceptEdits", "default"'; exit 0; }\necho "$*" >> "$DM_TEST/calls.log"\n`);
+  const r = run(s);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /has no --permission-mode dontAsk: update Claude Code/);
   assert.equal(calls(s).length, 0);
 });
 

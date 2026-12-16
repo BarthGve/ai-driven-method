@@ -42,6 +42,12 @@ report="$logdir/report.md"
 # which runs the base branch's copy, and the human merge.
 gate="$logdir/dm-gate.sh"; cp "$root/.dm/lib/dm-gate.sh" "$gate"; chmod 500 "$gate"
 
+# Preflight the CLI before any session: an old `claude` (no dontAsk mode) would fail every step, and each
+# failed step would count its whole cap as spent.
+if ! "$CLAUDE" --help 2>/dev/null | grep -q dontAsk; then
+  echo "dm-run: '$CLAUDE' ($(command -v "$CLAUDE" || echo "not found")) has no --permission-mode dontAsk: update Claude Code (or set CLAUDE_BIN)" >&2
+  exit 2
+fi
 bash .dm/lib/dm-board.sh require-ready "$key" || { echo "dm-run: $key is not 'ready' on the board" >&2; exit 1; }
 
 spent=0
