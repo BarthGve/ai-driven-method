@@ -105,11 +105,13 @@ test("budget exhausted → exit 3 before the next session", () => {
   assert.equal(calls(s).length, 2);
 });
 
-test("session without a result line counts its whole cap as spent", () => {
+test("session without a result line counts its whole cap as spent and stops", () => {
   const s = setup({ verdicts: ["no", "no"], cost: "x" });
   writeFileSync(join(s.bin, "claude"), FAKE_CLAUDE.replace(/echo "\{\\"type\\":\\"result.*\n/, ""));
   const r = run(s, "s1/t1", { DM_RUN_BUDGET_USD: "3" });
-  assert.equal(r.status, 3);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout + r.stderr, /session execute gave no result/);
+  assert.match(r.stdout + r.stderr, /Spent: \$3\.0000 of \$3/);
   assert.equal(calls(s).length, 1);
 });
 
@@ -157,6 +159,12 @@ test("a session that ends in error stops the run", () => {
   assert.equal(r.status, 1);
   assert.match(r.stdout + r.stderr, /session execute failed: Not logged in/);
   assert.equal(calls(s).length, 1);
+});
+
+test("a French locale still passes the budget with a decimal point", () => {
+  const s = setup();
+  run(s, "s1/t1", { LC_ALL: "fr_FR.UTF-8", LANG: "fr_FR.UTF-8" });
+  for (const l of calls(s)) assert.match(l, /--max-budget-usd \d+(\.\d+)?( |$)/);
 });
 
 test("bad key or budget → usage exit 2", () => {

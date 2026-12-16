@@ -14,6 +14,8 @@
 # leads back to its log: `git notes --ref=dm-runs show <commit>`.
 # Exit: 0 PR opened · 1 not ready / gate refused · 2 usage · 3 budget exhausted · 4 fix loop exhausted.
 set -euo pipefail
+# Amounts are passed to claude as numbers: never a locale decimal comma (fr_FR prints 5,0000).
+export LC_ALL=C
 # Identity (s13b, decided 15/12/2026): the maintainer's own logged-in `claude` CLI, on the maintainer's machine.
 # This script never reads, writes or passes a credential, and refuses to run in CI.
 if [ -n "${CI:-}" ] || [ -n "${GITHUB_ACTIONS:-}" ]; then
@@ -68,8 +70,9 @@ step() {
     const lines = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").reverse();
     for (const l of lines) { try { const e = JSON.parse(l); if (e.type === "result") { console.log(+e.total_cost_usd || 0); process.exit(0); } } catch {} }
     console.log("none");' "$log")"
-  # No result line (crash, kill, unreadable log): fail closed, count the whole cap as spent.
-  [ "$cost" = none ] && cost="$cap"
+  # No result line (crash, kill, refused option): fail closed, count the whole cap as spent, and stop.
+  local nores=""
+  [ "$cost" = none ] && { cost="$cap"; nores=1; }
   spent="$(awk -v s="$spent" -v c="$cost" 'BEGIN { printf "%.4f", s + c }')"
   printf '%s\t%s\t%s\n' "$name" "$id" "$cost" >> "$logdir/sessions.tsv"
   if [ -d "$wt" ]; then
@@ -81,6 +84,7 @@ step() {
     const lines = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").reverse();
     for (const l of lines) { try { const e = JSON.parse(l); if (e.type === "result") { if (e.is_error) console.log(String(e.result || e.subtype).split("\n")[0].slice(0, 200)); process.exit(0); } } catch {} }' "$log")"
   [ -n "$err" ] && finish 1 "session $name failed: $err"
+  [ -n "$nores" ] && finish 1 "session $name gave no result: $(tail -n 1 "$logdir/stderr.log" 2>/dev/null | cut -c1-200)"
   return 0
 }
 
