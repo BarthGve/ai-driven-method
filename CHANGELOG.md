@@ -134,6 +134,8 @@ l'interface d'installation, le patch jamais.
   `templates/design-path-*.md`, lus seulement quand ce chemin est choisi.
 
 ### Corrigé
+- `dm-deps` lit `pyproject.toml` et `Pipfile` avec `tomllib` (Python ≥ 3.11) au lieu d'un sous-ensemble maison :
+  clés pointées, en-têtes cités ou espacés ne cachent plus une source ; sans python3 lisible, échec explicite.
 - Sécurité (#49) : `tests` devient un check obligatoire avec `gate` (`dm-init`) ; la CI lit la commande `full`
   dans l'`AGENTS.md` de la branche de base, pas dans celui de la PR ; `dm-deps` ne tient pour dépendance de
   registre qu'une plage semver, une étiquette ou un alias `npm:` (chemins, archives et protocoles inconnus sont
