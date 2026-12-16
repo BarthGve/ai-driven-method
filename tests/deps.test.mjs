@@ -153,10 +153,23 @@ test("#49: Python index changes and uv / poetry sources are remote", async () =>
   });
   const r = await run(d);
   assert.equal(r.status, 1);
-  for (const what of [/remote:uv source requests = /, /remote:uv source "quoted"/, /remote:uv source \[tool\.uv\.sources\.sub\] git/, /remote:uv extra-index-url/, /remote:index tool\.uv\.index https:\/\/evil\.test\/simple/, /remote:requests = \{ version = "2", source/, /remote:index source https:\/\/evil\.test\/pypi/]) {
+  for (const what of [/remote:uv source requests = /, /remote:uv source "quoted"/, /remote:uv source \[tool\.uv\.sources\.sub\] git/, /remote:uv tool\.uv\.extra-index-url/, /remote:index tool\.uv\.index https:\/\/evil\.test\/simple/, /remote:requests = \{ version = "2", source/, /remote:index source https:\/\/evil\.test\/pypi/]) {
     assert.match(r.out, what);
   }
   assert.doesNotMatch(r.out, /uv source mine/);
+});
+
+test("#49: dotted keys, spaced or quoted headers cannot hide a uv source", async () => {
+  const d = repo({ "pyproject.toml": [
+    "[project]", 'dependencies = ["requests"]',
+    "[tool]", 'uv.sources.requests = { git = "https://x.test/a.git" }',
+    '[ tool . "uv" ]', 'sources.other = { url = "https://x.test/b.whl" }', 'index-url = "https://evil.test/simple"',
+    '[tool."uv".sources]', 'mine = { path = "../mine" }',
+  ].join("\n") + "\n" });
+  const r = await run(d);
+  assert.equal(r.status, 1);
+  for (const what of [/remote:uv tool\.uv\.sources\.requests = /, /remote:uv tool\.uv\.sources\.other = /, /remote:uv tool\.uv\.index-url = /]) assert.match(r.out, what);
+  assert.doesNotMatch(r.out, /mine/);
 });
 
 test("requirements includes are followed; poetry dev and subtables, Pipfile and setup.cfg are read", async () => {

@@ -102,6 +102,7 @@ const tableDep = (key, value, out) => { // poetry / Pipfile `name = "^1"` or `na
   if (/\bpath\s*=/.test(value)) return;
   out.add(norm(key));
 };
+const normKey = (k) => k.split(".").map((p) => p.trim().replace(/^["']|["']$/g, "")).join(".");
 function tomlDeps(text) {
   const out = new Set();
   let table = "";
@@ -112,6 +113,7 @@ function tomlDeps(text) {
     // Package indexes ([[source]], [[tool.poetry.source]], [[tool.uv.index]]): a new or changed URL is a new
     // place packages come from — remote. Unchanged ones exist at the base too and are not "added".
     const arr = line.match(/^\s*\[\[([^\]]+)\]\]\s*$/);
+    if (arr) arr[1] = normKey(arr[1]);
     if (arr) {
       table = "";
       if (/^(source|tool\.poetry\.source|tool\.uv\.index)$/.test(arr[1].trim())) {
@@ -123,7 +125,7 @@ function tomlDeps(text) {
     }
     const t = line.match(/^\s*\[([^\]]+)\]\s*$/);
     if (t) {
-      table = t[1].trim();
+      table = normKey(t[1]);
       const sub = table.match(/^tool\.poetry(?:\.group\.[^.]+)?\.(?:dev-)?dependencies\.([A-Za-z0-9._-]+)$/);
       if (sub) { // [tool.poetry.dependencies.foo] then its keys
         let body = "";
@@ -143,9 +145,15 @@ function tomlDeps(text) {
       if (/^\s*[\w-]+\s*=/.test(line) && !/^\s*path\s*=/.test(line)) out.add(remote(`uv source [${table}] ${line.trim()}`));
       continue;
     }
-    if (table === "tool.uv") {
-      const k = line.match(/^\s*([\w-]+)\s*=\s*(.*)$/);
-      if (k && /index|source|find-links/.test(k[1])) out.add(remote(`uv ${k[1]} = ${k[2].trim()}`));
+    if (table === "tool" || table === "tool.uv" || table.startsWith("tool.uv.")) {
+      const k = line.match(/^\s*((?:"[^"]*"|'[^']*'|[\w-]+)(?:\s*\.\s*(?:"[^"]*"|'[^']*'|[\w-]+))*)\s*=\s*(.*)$/);
+      if (k) {
+        const path = `${table}.${normKey(k[1])}`;
+        const isUv = /^tool\.uv\./.test(path);
+        if (isUv && /index|source|find-links/.test(path) && !/^\s*\{[^}]*\bpath\s*=[^}]*\}\s*$/.test(k[2]) && !/\.path$/.test(path)) {
+          out.add(remote(`uv ${path} = ${k[2].trim()}`));
+        }
+      }
       continue;
     }
     if (DEP_TABLE.test(table)) {
