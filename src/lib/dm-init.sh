@@ -202,7 +202,7 @@ protect_branch() {
     -H "Accept: application/vnd.github+json" \
     --input - >/dev/null <<JSON
 {
-  "required_status_checks": { "strict": false, "contexts": ["gate"] },
+  "required_status_checks": { "strict": false, "contexts": ["gate", "tests"] },
   "enforce_admins": true,
   "required_pull_request_reviews": {
     "required_approving_review_count": 0

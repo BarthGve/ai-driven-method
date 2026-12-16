@@ -420,7 +420,7 @@ test("dm-init poses the CI gate: Actions on, gate required, admins included, no 
   const init = readFileSync(join(LIB_SRC, "dm-init.sh"), "utf8");
   assert.match(init, /actions\/permissions" -F enabled=true/);
   assert.doesNotMatch(init, /enabled=false/);
-  assert.match(init, /"required_status_checks": \{ "strict": false, "contexts": \["gate"\] \}/);
+  assert.match(init, /"required_status_checks": \{ "strict": false, "contexts": \["gate", "tests"\] \}/);
   assert.match(init, /"enforce_admins": true,/);
   assert.match(init, /cp "\$src" "\$dst"/);
 });
@@ -527,3 +527,12 @@ test("rounds-ok: Arbitration: retry resets the count", () => {
 test("rounds-ok: no review file passes", () => {
   assert.equal(roundsOk(null)(), "");
 });
+
+test("#49: the CI full check reads its command from the base branch's AGENTS.md", () => {
+  const y = readFileSync(join(ROOT, "src/workflows/dm-gate.yml"), "utf8");
+  const step = y.slice(y.indexOf("- name: full check"), y.indexOf("bash -c \"$full\""));
+  assert.match(step, /git show "\$BASE_SHA:AGENTS\.md" > "\$RUNNER_TEMP\/AGENTS\.md"/);
+  assert.match(step, /awk [^\n]*"\$RUNNER_TEMP\/AGENTS\.md"/);
+  assert.doesNotMatch(step, /print \$4; exit \}' AGENTS\.md/);
+});
+

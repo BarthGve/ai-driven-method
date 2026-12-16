@@ -153,9 +153,15 @@ jobs:
           esac
 
       - name: full check (AGENTS.md, Checks table)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          full="$(awk -F'|' '$2 ~ /^[[:space:]]*full[[:space:]]*$/ { print $4; exit }' AGENTS.md \
+          # The judge comes from the base branch: a PR must not rewrite the command that judges it.
+          # The PR's own copy is used only when the base has no AGENTS.md yet (first /dm-architect PR).
+          if git cat-file -e "$BASE_SHA:AGENTS.md" 2>/dev/null; then git show "$BASE_SHA:AGENTS.md" > "$RUNNER_TEMP/AGENTS.md"
+          else echo "::warning::no AGENTS.md on the base branch — using the PR's copy"; cp AGENTS.md "$RUNNER_TEMP/AGENTS.md"; fi
+          full="$(awk -F'|' '$2 ~ /^[[:space:]]*full[[:space:]]*$/ { print $4; exit }' "$RUNNER_TEMP/AGENTS.md" \
             | sed -E 's/^[[:space:]]*`?//; s/`?[[:space:]]*$//')"
           case "$full" in
             ""|*"<<"*) echo "::error::AGENTS.md has no real 'full' command in its Checks table — run /dm-architect."; exit 1 ;;
