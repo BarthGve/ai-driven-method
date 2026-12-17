@@ -14,6 +14,7 @@ const RUN = join(ROOT, "src/lib/dm-run.sh");
 // /dm-review appends a verdict taken from the VERDICTS file (one per review, in order).
 const FAKE_CLAUDE = `#!/usr/bin/env bash
 set -eu
+[ "\${1:-}" = --help ] && { echo '--permission-mode <mode> (choices: "default", "dontAsk")'; exit 0; }
 echo "$*" >> "$DM_TEST/calls.log"
 prompt="$2"
 case "$prompt" in
@@ -104,11 +105,13 @@ test("budget exhausted → exit 3 before the next session", () => {
   assert.equal(calls(s).length, 2);
 });
 
-test("session without a result line counts its whole cap as spent", () => {
+test("session without a result line counts its whole cap as spent and stops", () => {
   const s = setup({ verdicts: ["no", "no"], cost: "x" });
   writeFileSync(join(s.bin, "claude"), FAKE_CLAUDE.replace(/echo "\{\\"type\\":\\"result.*\n/, ""));
   const r = run(s, "s1/t1", { DM_RUN_BUDGET_USD: "3" });
-  assert.equal(r.status, 3);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout + r.stderr, /session execute gave no result/);
+  assert.match(r.stdout + r.stderr, /Spent: \$3\.0000 of \$3/);
   assert.equal(calls(s).length, 1);
 });
 
@@ -138,6 +141,38 @@ test("s13b: refuses to run in CI, before any session", () => {
     assert.match(r.stderr, /maintainer's machine only/);
   }
   assert.equal(calls(s).length, 0);
+});
+
+test("a CLI without dontAsk is refused before any session or spend", () => {
+  const s = setup();
+  writeFileSync(join(s.bin, "claude"), `#!/usr/bin/env bash\n[ "\${1:-}" = --help ] && { echo 'choices: "acceptEdits", "default"'; exit 0; }\necho "$*" >> "$DM_TEST/calls.log"\n`);
+  const r = run(s);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /has no --permission-mode dontAsk: update Claude Code/);
+  assert.equal(calls(s).length, 0);
+});
+
+test("a session that ends in error stops the run", () => {
+  const s = setup();
+  writeFileSync(join(s.bin, "claude"), `#!/usr/bin/env bash\n[ "\${1:-}" = --help ] && { echo dontAsk; exit 0; }\necho "$*" >> "$DM_TEST/calls.log"\necho '{"type":"result","is_error":true,"total_cost_usd":0,"result":"Not logged in"}'\n`);
+  const r = run(s);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout + r.stderr, /session execute failed: Not logged in/);
+  assert.equal(calls(s).length, 1);
+});
+
+test("a French locale still passes the budget with a decimal point", () => {
+  const s = setup();
+  run(s, "s1/t1", { LC_ALL: "fr_FR.UTF-8", LANG: "fr_FR.UTF-8" });
+  for (const l of calls(s)) assert.match(l, /--max-budget-usd \d+(\.\d+)?( |$)/);
+});
+
+test("a ship step that opens no PR is not reported as shipped", () => {
+  const s = setup();
+  writeFileSync(join(s.bin, "gh"), "#!/usr/bin/env bash\nexit 1\n");
+  const r = run(s);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /Result: ship step opened no PR/);
 });
 
 test("bad key or budget → usage exit 2", () => {
