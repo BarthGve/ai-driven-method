@@ -90,6 +90,14 @@ test("a ticket or dependency id that is not a plain tNN-slug is refused before a
   }
 });
 
+test("a glob in an id is not expanded against the repository's files", () => {
+  const s = setup({ "t01-a": "t0*" });
+  writeFileSync(join(s.repo, "t01-file"), "");   // would make t0* expand to a valid-looking id
+  const r = run(s);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /bad ticket id 't0\*'/);
+});
+
 test("bad story id or parallel value → usage exit 2", () => {
   const s = setup({ "t01-a": "none" });
   assert.equal(spawnSync("bash", [".dm/lib/dm-run-story.sh", "../x"], { cwd: s.repo }).status, 2);
