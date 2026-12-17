@@ -7,6 +7,9 @@ l'interface d'installation, le patch jamais.
 ## Non publié
 
 ### Ajouté
+- `dm-run-story.sh <story>` : tous les tickets d'une US par `dm-run`, les tickets indépendants en parallèle
+  (`DM_RUN_PARALLEL`, 2 par défaut), par vagues selon les `depends on:` du plan ; un ticket en échec saute ses
+  dépendants, pas les autres ; `next` local avancé sur `origin/next` entre les vagues.
 - `dm-run` plus rapide et plus lisible après le pilote s13c : chaque étape affiche son début et sa fin ;
   `/dm-ship` tourne sur `sonnet` (`DM_RUN_SHIP_MODEL`) ; reviewer et evaluator lancés en parallèle ; la suite
   `full` tourne au premier plan, sans `sleep` fixe. Plafond par défaut 15 $ (estimation, rien n'est facturé sur
