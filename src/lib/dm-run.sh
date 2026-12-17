@@ -97,9 +97,9 @@ step() {
   local err
   err="$(node -e '
     const lines = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").reverse();
-    for (const l of lines) { try { const e = JSON.parse(l); if (e.type === "result") { if (e.is_error) console.log(String(e.result || e.subtype).split("\n")[0].slice(0, 200)); process.exit(0); } } catch {} }' "$log")"
+    for (const l of lines) { try { const e = JSON.parse(l); if (e.type === "result") { if (e.is_error) console.log(String(e.result || e.subtype).split("\n")[0].replace(/[\x00-\x1f\x7f-\x9f]/g, "?").slice(0, 200)); process.exit(0); } } catch {} }' "$log")"
   [ -n "$err" ] && finish 1 "session $name failed: $err"
-  [ -n "$nores" ] && finish 1 "session $name gave no result: $(tail -n 1 "$logdir/stderr.log" 2>/dev/null | cut -c1-200)"
+  [ -n "$nores" ] && finish 1 "session $name gave no result: $(tail -n 1 "$logdir/stderr.log" 2>/dev/null | tr -d '\000-\037\177' | cut -c1-200)"
   return 0
 }
 

@@ -200,6 +200,15 @@ test("no session starts with less than the minimum left; ship runs on sonnet; ea
   assert.doesNotMatch(calls(ok).find((l) => l.includes("/dm-execute")), /--model/);
 });
 
+test("a session error is printed without terminal control characters", () => {
+  const s = setup();
+  writeFileSync(join(s.bin, "claude"), `#!/usr/bin/env bash\n[ "\${1:-}" = --help ] && { echo dontAsk; exit 0; }\necho "$*" >> "$DM_TEST/calls.log"\necho '{"type":"result","is_error":true,"total_cost_usd":0,"result":"bad \\u001b]0;pwned\\u0007 end"}'\n`);
+  const r = run(s);
+  assert.equal(r.status, 1);
+  assert.doesNotMatch(r.stdout + r.stderr, /\x1b|\x07/);
+  assert.match(r.stdout, /session execute failed: bad \?\]0;pwned\? end/);
+});
+
 test("bad key or budget → usage exit 2", () => {
   const s = setup();
   for (const k of ["s1", "s1/t1/x", "../x", "s1/t 1", "/s1/t1"]) assert.equal(run(s, k).status, 2, k);
