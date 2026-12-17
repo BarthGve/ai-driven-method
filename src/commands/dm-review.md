@@ -37,7 +37,7 @@ Invoke the Agent tool:
 - prompt: Review ticket <ticket-id> of story <story-id> (diff `git diff next...feature/<story-id>/<ticket-id>`). Fill templates/review-checklist.md; check design-system conformity when the ticket has UI and design docs exist.
 
 ### Step 1b — Evaluate (behavior, blind)
-Then invoke the Agent tool again:
+In the same message as the reviewer's call (both run in parallel: neither needs the other), invoke the Agent tool again:
 - subagent_type: evaluator
 - description: Behavior check of <story-id>/<ticket-id>
 - working directory: the same absolute ticket worktree

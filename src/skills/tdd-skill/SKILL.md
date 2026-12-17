@@ -12,7 +12,9 @@ For each behavior-bearing task in the plan:
 5. Tick the task's checkbox in the plan. No commit here.
 
 Before the ticket commit, once: `bash .dm/lib/dm-witness.sh fast -- <fast command>`
-then `bash .dm/lib/dm-witness.sh full -- <full command>`. Red → fix, rerun. No
+then `bash .dm/lib/dm-witness.sh full -- <full command>`. Run it in the foreground with a
+timeout long enough for the suite, never in the background followed by a fixed `sleep`: it
+ends when it ends, not when a guessed delay runs out. Red → fix, rerun. No
 `dm-witness.sh` in the worktree → run the commands directly and say so.
 A `NOT stamped` warning means the check wrote files git sees: review and ship
 would rerun it in full. Add the generated paths it names to `.gitignore` in

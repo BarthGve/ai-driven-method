@@ -7,6 +7,11 @@ l'interface d'installation, le patch jamais.
 ## Non publié
 
 ### Ajouté
+- `dm-run` plus rapide et plus lisible après le pilote s13c : chaque étape affiche son début et sa fin ;
+  `/dm-ship` tourne sur `sonnet` (`DM_RUN_SHIP_MODEL`) ; reviewer et evaluator lancés en parallèle ; la suite
+  `full` tourne au premier plan, sans `sleep` fixe. Plafond par défaut 15 $ (estimation, rien n'est facturé sur
+  un abonnement), aucune session lancée sous `DM_RUN_MIN_STEP_USD` (1 $) ; fiche produit absente → arrêt avant
+  toute session.
 - Mutants d'autorisation : le skill `authz-matrix` décrit quatre familles de fautes à planter dans la règle
   (tout autoriser, tout refuser, condition inversée, contrôle de propriété retiré). Le reviewer les joue une à
   une, compte les cas rouges et restaure l'arbre ; une famille non détectée est `critical`. En CI, les

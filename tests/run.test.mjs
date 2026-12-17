@@ -1,7 +1,7 @@
 // s13a: dm-run — unattended local run of one ready ticket, with fakes for claude, gh, the board and the gate.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmodSync, existsSync, readdirSync } from "node:fs";
+import { rmSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, chmodSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,6 +40,7 @@ function setup({ ready = true, verdicts = ["yes"], cost = "0.5" } = {}) {
   const d = mkdtempSync(join(tmpdir(), "dm-run-"));
   const repo = join(d, "repo"), bin = join(d, "bin");
   mkdirSync(join(repo, ".dm/lib"), { recursive: true }); mkdirSync(bin);
+  mkdirSync(join(repo, "docs/product"), { recursive: true }); writeFileSync(join(repo, "docs/product/s1.md"), "# s1\n");
   execFileSync("git", ["init", "-q", repo]);
   copyFileSync(RUN, join(repo, ".dm/lib/dm-run.sh"));
   writeFileSync(join(repo, ".dm/lib/dm-board.sh"), `#!/usr/bin/env bash\n[ "$1" = require-ready ] && exit ${ready ? 0 : 1}\n`);
@@ -173,6 +174,30 @@ test("a ship step that opens no PR is not reported as shipped", () => {
   const r = run(s);
   assert.equal(r.status, 1);
   assert.match(r.stdout, /Result: ship step opened no PR/);
+});
+
+test("a missing product page stops the run before any session", () => {
+  const s = setup();
+  rmSync(join(s.repo, "docs/product/s1.md"));
+  const r = run(s);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /docs\/product\/s1\.md is missing .*run \/dm-docs s1 first/);
+  assert.equal(calls(s).length, 0);
+});
+
+test("no session starts with less than the minimum left; ship runs on sonnet; each step is announced", () => {
+  const s = setup({ verdicts: ["no", "yes"], cost: "0.5" });
+  const r = run(s, "s1/t1", { DM_RUN_BUDGET_USD: "2.2", DM_RUN_MIN_STEP_USD: "1" });
+  // execute 0.5, review 0.5, fix 0.5 → 0.7 left < 1: the second review is not started.
+  assert.equal(r.status, 3);
+  assert.equal(calls(s).length, 3);
+  assert.match(r.stderr, /dm-run: \d\d:\d\d execute started \(cap \$2\.2000\)/);
+  assert.match(r.stderr, /dm-run: \d\d:\d\d review done in 0 min \(\$0\.5\)/);
+  const ok = setup();
+  run(ok);
+  const ship = calls(ok).find((l) => l.includes("/dm-ship"));
+  assert.match(ship, /--model sonnet/);
+  assert.doesNotMatch(calls(ok).find((l) => l.includes("/dm-execute")), /--model/);
 });
 
 test("bad key or budget → usage exit 2", () => {
