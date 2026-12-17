@@ -80,6 +80,16 @@ test("an unknown dependency stops without running anything it blocks", () => {
   assert.match(r.stdout, /t01-a\tskipped/);
 });
 
+test("a ticket or dependency id that is not a plain tNN-slug is refused before anything runs", () => {
+  for (const [t, dep] of [["t01-../../evil", "none"], ["t01-a", "t02-b/../x"], ["t01-a", "x1-b"]]) {
+    const s = setup({ [t]: dep });
+    const r = run(s);
+    assert.equal(r.status, 2, `${t} ${dep}`);
+    assert.match(r.stderr, /bad ticket id/);
+    assert.throws(() => events(s));
+  }
+});
+
 test("bad story id or parallel value → usage exit 2", () => {
   const s = setup({ "t01-a": "none" });
   assert.equal(spawnSync("bash", [".dm/lib/dm-run-story.sh", "../x"], { cwd: s.repo }).status, 2);

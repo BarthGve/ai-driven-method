@@ -28,6 +28,11 @@ deps="$(awk '
   t != "" && /^- \*\*depends on:\*\*/ { sub(/^- \*\*depends on:\*\*[ ]*/, ""); gsub(/[`,]/, " "); if ($0 !~ /^none/) d = $0 }
   END { if (t != "") print t, d }' "$plan")"
 [ -n "$deps" ] || { echo "dm-run-story: no ### tNN- ticket in $plan" >&2; exit 2; }
+# Ids come from a file the sessions can edit: each one names a log file, a board key and a dm-run argument.
+for id in $deps; do
+  case "$id" in t[0-9]*-*) ;; *) echo "dm-run-story: bad ticket id '$id' in $plan" >&2; exit 2 ;; esac
+  case "$id" in *[!A-Za-z0-9._-]*|*..*) echo "dm-run-story: bad ticket id '$id' in $plan" >&2; exit 2 ;; esac
+done
 
 state="$logdir/.state"; : > "$state"           # "<ticket> <ok|failed|skipped>"
 result() { awk -v t="$1" '$1 == t { print $2 }' "$state" | tail -n 1; }
