@@ -5,11 +5,15 @@
 #
 # Usage: bash .dm/lib/dm-run.sh <story-id>/<ticket-id>
 # Env:
-#   DM_RUN_BUDGET_USD  dollar cap for the whole ticket, all sessions together (default 5). It caps dollars, as
+#   DM_RUN_BUDGET_USD  dollar cap for the whole ticket, all sessions together (default 15). It caps dollars, as
 #                      `claude --max-budget-usd` does, not tokens. Exhausted → stop, like the bounded fix loop.
+#                      On a Claude subscription nothing is billed: the amount is the pay-as-you-go estimate, and
+#                      the cap keeps a looping session from eating the plan's usage limits.
+#   DM_RUN_MIN_STEP_USD  a session is not started with less than this left (default 1): it would stop mid-step.
 #   DM_RUN_LOG_DIR     where session logs go (default ~/.dm-runs/<repo>): outside the repo, never committed —
 #                      a stream-json log can hold whatever the session read.
 #   DM_RUN_MODEL       optional --model.   CLAUDE_BIN  the CLI to run (default claude; tests use a fake).
+#   DM_RUN_SHIP_MODEL  --model of the mechanical /dm-ship step (default sonnet; empty = DM_RUN_MODEL).
 # Each session's id is attached to the ticket's head commit as a local git note (ref dm-runs), so a commit
 # leads back to its log: `git notes --ref=dm-runs show <commit>`.
 # Exit: 0 PR opened · 1 not ready / gate refused · 2 usage · 3 budget exhausted · 4 fix loop exhausted.
@@ -30,7 +34,8 @@ case "$key" in
 esac
 story="${key%%/*}"; ticket="${key#*/}"
 CLAUDE="${CLAUDE_BIN:-claude}"
-budget="${DM_RUN_BUDGET_USD:-5}"
+budget="${DM_RUN_BUDGET_USD:-15}"
+min_step="${DM_RUN_MIN_STEP_USD:-1}"
 case "$budget" in ""|*[!0-9.]*|*.*.*) echo "dm-run: DM_RUN_BUDGET_USD must be a positive number" >&2; exit 2 ;; esac
 
 root="$(git rev-parse --show-toplevel)"; cd "$root"
@@ -50,6 +55,11 @@ if ! "$CLAUDE" --help 2>/dev/null | grep -q dontAsk; then
   echo "dm-run: '$CLAUDE' ($(command -v "$CLAUDE" || echo "not found")) has no --permission-mode dontAsk: update Claude Code (or set CLAUDE_BIN)" >&2
   exit 2
 fi
+# The product page gates /dm-ship: missing, the whole run would be spent before ship refuses.
+if [ ! -f "docs/product/$story.md" ] && ! git cat-file -e "origin/next:docs/product/$story.md" 2>/dev/null; then
+  echo "dm-run: docs/product/$story.md is missing (here and on origin/next): run /dm-docs $story first" >&2
+  exit 1
+fi
 bash .dm/lib/dm-board.sh require-ready "$key" || { echo "dm-run: $key is not 'ready' on the board" >&2; exit 1; }
 
 spent=0
@@ -57,15 +67,19 @@ left() { awk -v b="$budget" -v s="$spent" 'BEGIN { l = b - s; if (l <= 0) print 
 
 # step <name> <prompt>: one non-interactive session, capped by what is left of the budget.
 step() {
-  local name="$1" prompt="$2" id log cost cap
+  local name="$1" prompt="$2" id log cost cap model="${DM_RUN_MODEL:-}" t0
   cap="$(left)"
-  [ "$cap" = 0 ] && finish 3 "budget exhausted (\$$budget spent before $name)"
+  awk -v c="$cap" -v m="$min_step" 'BEGIN { exit !(c < m) }' && finish 3 "budget exhausted (\$$spent of \$$budget spent, \$$cap left is under \$$min_step, before $name)"
+  [ "$name" = ship ] && model="${DM_RUN_SHIP_MODEL-sonnet}"
+  [ -z "$model" ] && model="${DM_RUN_MODEL:-}"
+  t0=$SECONDS
+  echo "dm-run: $(date +%H:%M) $name started (cap \$$cap)" >&2
   id="$(node -e 'console.log(crypto.randomUUID())')"
   log="$logdir/$name-$id.jsonl"
   # dontAsk: anything the project's permission rules do not allow is refused, never prompted.
   # Never bypassPermissions / --dangerously-skip-permissions.
   "$CLAUDE" -p "$prompt" --session-id "$id" --permission-mode dontAsk --max-budget-usd "$cap" \
-    --output-format stream-json --verbose ${DM_RUN_MODEL:+--model "$DM_RUN_MODEL"} > "$log" 2>> "$logdir/stderr.log" || true
+    --output-format stream-json --verbose ${model:+--model "$model"} > "$log" 2>> "$logdir/stderr.log" || true
   cost="$(node -e '
     const lines = require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").reverse();
     for (const l of lines) { try { const e = JSON.parse(l); if (e.type === "result") { console.log(+e.total_cost_usd || 0); process.exit(0); } } catch {} }
@@ -75,6 +89,7 @@ step() {
   [ "$cost" = none ] && { cost="$cap"; nores=1; }
   spent="$(awk -v s="$spent" -v c="$cost" 'BEGIN { printf "%.4f", s + c }')"
   printf '%s\t%s\t%s\n' "$name" "$id" "$cost" >> "$logdir/sessions.tsv"
+  echo "dm-run: $(date +%H:%M) $name done in $(( (SECONDS - t0) / 60 )) min (\$$cost)" >&2
   if [ -d "$wt" ]; then
     git -C "$wt" notes --ref=dm-runs append -m "Session: $id ($name) log: $log" HEAD 2>/dev/null || true
   fi
