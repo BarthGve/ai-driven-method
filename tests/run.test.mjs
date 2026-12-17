@@ -167,6 +167,14 @@ test("a French locale still passes the budget with a decimal point", () => {
   for (const l of calls(s)) assert.match(l, /--max-budget-usd \d+(\.\d+)?( |$)/);
 });
 
+test("a ship step that opens no PR is not reported as shipped", () => {
+  const s = setup();
+  writeFileSync(join(s.bin, "gh"), "#!/usr/bin/env bash\nexit 1\n");
+  const r = run(s);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /Result: ship step opened no PR/);
+});
+
 test("bad key or budget → usage exit 2", () => {
   const s = setup();
   for (const k of ["s1", "s1/t1/x", "../x", "s1/t 1", "/s1/t1"]) assert.equal(run(s, k).status, 2, k);

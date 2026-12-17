@@ -112,4 +112,6 @@ while :; do
   step fix "/dm-execute $story $ticket"
 done
 step ship "/dm-ship $story $ticket"
+# /dm-ship can stop on its own gates (missing product page…) and still end "successfully": only a PR is shipped.
+gh pr view "feature/$story/$ticket" --json url >/dev/null 2>&1 || finish 1 "ship step opened no PR: see its session log"
 finish 0 "shipped (merge stays manual)"
