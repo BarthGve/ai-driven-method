@@ -26,7 +26,7 @@ If docs/research/<id>.md doesn't exist, point out that /dm-research <id> is reco
 If the story has UI, the plan follows the screen defined in docs/designs/<id>.md: it references the design system's components and never invents new ones. The HTML mockup is a reference, not a source of code.
 
 ## Tickets (not a flat task list)
-Decompose the US into child tickets `t<number>-<slug>`. Each ticket is one execute → review → ship cycle (API slice, screen, migration) — not a technical-layer US and not every checkbox.
+Decompose the US into child tickets `t<number>-<slug>`. Each ticket is one execute → review → ship cycle (API slice, screen, migration) — not a technical-layer US and not every checkbox. Every ticket pays a fixed cost (fresh sessions, a worktree, the full check, a review): aim for tickets of 1 to 2 days, and group the screens or slices that share a surface into one ticket rather than one per screen. A ticket under 1 day stands alone only when it is independent of the others and the rest would wait for it. Tickets that can run at the same time (`depends on:` only earlier tickets, disjoint files) are worth more than a finer split.
 
 Every ticket **must** carry:
 - `size:` one of **XS | S | M | L | XL**

@@ -101,6 +101,10 @@ l'interface d'installation, le patch jamais.
   Deux tickets en parallèle ne verrouillent ni ne vident plus la même base de test.
 
 ### Modifié
+- Correction après revue : seuls les défauts critiques et majeurs sont corrigés ; le tour suivant juge la correction et ce qu’elle change, pas tout le ticket à nouveau.
+- Plans : des tickets de 1 à 2 jours, regroupés par surface, plutôt qu’un ticket par écran (chaque ticket paie sessions, worktree, suite complète et revue).
+- TDD : la neutralisation des règles se fait une fois en fin de ticket, plus après chaque tâche (la revue et la CI mutent déjà).
+- `dm-run` dit « shipped and merged » quand la livraison a fusionné la PR.
 - Le verdict de revue est lié au contenu livré : `/dm-review` écrit `Tree reviewed: <clé>`
   (`dm-witness.sh --tree HEAD`, même filtre que le témoin) et `dm-gate.sh ship-allowed`,
   le hook `pre-push` et l'étape 0 de `/dm-ship` refusent un `Ship allowed: yes` posé sur un

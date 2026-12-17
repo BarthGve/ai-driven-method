@@ -17,7 +17,7 @@ not create is a hard stop. Never create a worktree, switch or create branches,
 checkout, or stash. Never work in the repository base directory or commit to
 `main` or `next`.
 
-If you were given review findings (fix mode): fix every critical and major finding first, test-first, before any remaining plan task. The loop is bounded at 5 refused rounds per ticket (`dm-gate.sh rounds-ok`), then the maintainer arbitrates: a finding you cannot fix is reported as a blocker, never worked around from round to round.
+If you were given review findings (fix mode): fix every critical and major finding, test-first, before any remaining plan task. Leave the minor ones: they do not block the ship and each one fixed costs a review round's worth of rework; list them as not addressed in your report. The loop is bounded at 5 refused rounds per ticket (`dm-gate.sh rounds-ok`), then the maintainer arbitrates: a finding you cannot fix is reported as a blocker, never worked around from round to round.
 
 Execution loop, **only this ticket's tasks**, in plan order: apply the
 tdd-skill cycle to each task (classify behavior vs presentation, red → green →

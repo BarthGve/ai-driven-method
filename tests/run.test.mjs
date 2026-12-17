@@ -62,6 +62,14 @@ function run(s, key = "s1/t1", env = {}) {
 }
 const calls = (s) => readFileSync(join(s.d, "calls.log"), "utf8").trim().split("\n").filter(Boolean);
 
+test("a PR the ship step merged is reported merged, not left to merge by hand", () => {
+  const s = setup();
+  writeFileSync(join(s.bin, "gh"), `#!/usr/bin/env bash\ncase "$*" in *state*) echo MERGED ;; *) echo https://example.test/pr/1 ;; esac\n`);
+  const r = run(s);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Result: shipped and merged/);
+});
+
 test("happy path: execute, review, ship; never bypasses permissions; report and logs outside the repo", () => {
   const s = setup();
   const r = run(s);
@@ -74,7 +82,7 @@ test("happy path: execute, review, ship; never bypasses permissions; report and 
     assert.match(l, /--max-budget-usd \d/);
     assert.doesNotMatch(l, /dangerously|bypassPermissions/);
   }
-  assert.match(r.stdout, /Result: shipped \(merge stays manual\)/);
+  assert.match(r.stdout, /Result: shipped \(PR open: merge stays manual\)/);
   assert.match(r.stdout, /PR: https:\/\/example\.test\/pr\/1/);
   assert.match(r.stdout, /Spent: \$1\.5000 of \$5/);
   assert.ok(!existsSync(join(s.repo, ".dm-runs")));
