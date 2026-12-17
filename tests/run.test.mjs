@@ -209,6 +209,15 @@ test("a session error is printed without terminal control characters", () => {
   assert.match(r.stdout, /session execute failed: bad \?\]0;pwned\? end/);
 });
 
+test("the stderr line of a session with no result is printed without C0 or C1 controls", () => {
+  const s = setup();
+  writeFileSync(join(s.bin, "claude"), `#!/usr/bin/env bash\n[ "\${1:-}" = --help ] && { echo dontAsk; exit 0; }\necho "$*" >> "$DM_TEST/calls.log"\nprintf 'boom \\033[2J \\302\\233 31m end\\n' >&2\n`);
+  const r = run(s);
+  assert.equal(r.status, 1);
+  assert.doesNotMatch(r.stdout, /\x1b|\u009b/);
+  assert.match(r.stdout, /gave no result: boom \?\[2J \? 31m end/);
+});
+
 test("bad key or budget → usage exit 2", () => {
   const s = setup();
   for (const k of ["s1", "s1/t1/x", "../x", "s1/t 1", "/s1/t1"]) assert.equal(run(s, k).status, 2, k);
