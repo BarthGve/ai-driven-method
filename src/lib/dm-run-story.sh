@@ -11,6 +11,7 @@
 # Exit: 0 every ticket delivered · 1 a ticket failed or was skipped · 2 usage.
 # ponytail: waves, not a job pool (macOS bash 3.2 has no `wait -n`); a slow ticket holds its wave.
 set -euo pipefail
+set -f  # ids are split unquoted: no pathname expansion of a `*` or `?` read from the plan
 export LC_ALL=C
 
 story="${1:-}"
